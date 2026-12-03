@@ -27,6 +27,7 @@ public sealed partial class CardComparer(string key, bool descending) : ICompare
         {
             r = key switch
             {
+                "name" => StrCmpLogicalW(a.DisplayName, b.DisplayName),
                 "fav" => a.IsFavorite.CompareTo(b.IsFavorite),
                 "size" => a.Size.CompareTo(b.Size),
                 "modified" => a.Modified.CompareTo(b.Modified),

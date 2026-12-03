@@ -469,7 +469,22 @@ public partial class MainWindow : Window
     private void Picker_Chosen(TagPicker picker, string? item)
     {
         if (_lib == null) return;
-        var cat = _lib.Categories.First(c => c.Name == picker.Category);
+        SetTag(_lib.Categories.First(c => c.Name == picker.Category), item);
+    }
+
+    /// <summary>右鍵「新增 tag…」：在所有分類裡搜尋，選既有項目或新增到指定分類。</summary>
+    private void CardTag_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || SelectedCards.Count == 0) return;
+        var win = new TagSearchWindow(_lib) { Owner = this };
+        if (win.ShowDialog() == true && win.ResultCategory is { } cat)
+            SetTag(cat, win.ResultItem);
+    }
+
+    /// <summary>把選取的卡在某個類別設成指定項目（null 代表清除）。</summary>
+    private void SetTag(CategoryConfig cat, string? item)
+    {
+        if (_lib == null) return;
         var cards = SelectedCards;
         if (cards.Count == 0) return;
 
@@ -494,7 +509,7 @@ public partial class MainWindow : Window
 
         if (_lib.Items[cat.Name].Count != itemCount)
         {
-            SetPickerItems(picker);
+            if (_pickers.FirstOrDefault(p => p.Category == cat.Name) is { } picker) SetPickerItems(picker);
             BuildTree();
         }
         else
@@ -530,6 +545,7 @@ public partial class MainWindow : Window
         var test = _lib?.Section.InboxFolder ?? "temp";
         CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
         CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
+        CardTagMenu.IsEnabled = _lib != null && sel.Count > 0 && _lib.Categories.Count > 0;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }

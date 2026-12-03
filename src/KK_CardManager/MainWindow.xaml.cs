@@ -42,10 +42,13 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        // InitializeComponent 設定 Slider 的 Minimum 時會把 Value 拉到 40 並觸發 ValueChanged，
+        // 先把存檔的大小記下來，免得被蓋掉
+        var thumbSize = _settings.ThumbnailSize;
         InitializeComponent();
         CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
-        ThumbSize = _settings.ThumbnailSize;
-        ThumbSlider.Value = ThumbSize;
+        ThumbSlider.Value = thumbSize;
+        ThumbSize = _settings.ThumbnailSize = thumbSize;
         Card.NameMode = _settings.NameMode;
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
     }

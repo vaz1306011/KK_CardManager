@@ -288,3 +288,88 @@ public static class ModChecker
             .ToList();
     }
 }
+
+/// <summary>
+/// 每張卡用到的模組 GUID 快取（依檔案路徑、大小、修改時間），清單的「模組」欄用；
+/// 找 GUID 要讀完整張卡，大量卡片時第二次以後只需要比對檔案資訊。
+/// </summary>
+public static class CardModCache
+{
+    private sealed class Entry
+    {
+        public long Size { get; set; }
+        public long Modified { get; set; }
+        public List<string> Guids { get; set; } = [];
+    }
+
+    private static string CachePath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KK_CardManager", "card-mods-cache.json");
+
+    private static readonly object Lock = new();
+    private static Dictionary<string, Entry>? _cache;
+    private static bool _dirty;
+
+    /// <summary>卡片用到的模組 GUID；檔案沒變就用快取，否則重讀卡片。</summary>
+    public static IReadOnlyList<string> Get(string path)
+    {
+        long size, modified;
+        try
+        {
+            var fi = new FileInfo(path);
+            (size, modified) = (fi.Length, fi.LastWriteTimeUtc.Ticks);
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+        lock (Lock)
+        {
+            _cache ??= Load();
+            if (_cache.TryGetValue(path, out var e) && e.Size == size && e.Modified == modified) return e.Guids;
+        }
+        var guids = CardMods.Read(path).Select(m => m.Guid).ToList();
+        lock (Lock)
+        {
+            _cache[path] = new Entry { Size = size, Modified = modified, Guids = guids };
+            _dirty = true;
+        }
+        return guids;
+    }
+
+    /// <summary>有新讀的卡才寫回檔案。</summary>
+    public static void Save()
+    {
+        string json;
+        lock (Lock)
+        {
+            if (!_dirty || _cache == null) return;
+            json = JsonSerializer.Serialize(_cache);
+            _dirty = false;
+        }
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(CachePath)!);
+            var temp = CachePath + ".tmp";
+            File.WriteAllText(temp, json);
+            File.Move(temp, CachePath, overwrite: true);
+        }
+        catch (Exception)
+        {
+            // 快取寫不進去只會讓下次檢查慢一點
+        }
+    }
+
+    private static Dictionary<string, Entry> Load()
+    {
+        try
+        {
+            if (File.Exists(CachePath)
+                && JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(CachePath)) is { } d)
+                return new Dictionary<string, Entry>(d, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+        }
+        return new(StringComparer.OrdinalIgnoreCase);
+    }
+}

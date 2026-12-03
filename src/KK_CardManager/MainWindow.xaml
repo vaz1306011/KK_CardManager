@@ -28,6 +28,21 @@
                 </TextBlock.Style>
             </TextBlock>
         </DataTemplate>
+        <DataTemplate x:Key="ModsTemplate">
+            <TextBlock Text="{Binding ModStatusText}" ToolTip="{Binding MissingModsTip}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Opacity" Value="0.6" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasMissingMods}" Value="True">
+                                <Setter Property="Foreground" Value="#FF99A4" />
+                                <Setter Property="Opacity" Value="1" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </DataTemplate>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <!-- 搜尋框裡的灰色提示字，tag 樹和卡片清單共用 -->
         <Style x:Key="SearchHintStyle" TargetType="TextBlock">

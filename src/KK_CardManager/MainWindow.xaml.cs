@@ -184,6 +184,7 @@ public partial class MainWindow : Window
         RefreshView();
 
         foreach (var c in _cards.Where(c => selectedKeys.Contains(c.Key))) CardList.SelectedItems.Add(c);
+        StartModCheck();
         if (lib is { Errors.Count: > 0 })
             Dialog.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
     }
@@ -258,6 +259,7 @@ public partial class MainWindow : Window
         Section.HiddenColumns = hidden.Where(k => !keys.Contains(k))
             .Concat(cols.Where((_, i) => !result[i]).Select(x => x.key)).ToList();
         BuildColumns();
+        StartModCheck();
     }
 
     private void BuildColumns()
@@ -322,6 +324,16 @@ public partial class MainWindow : Window
         AddColumn("name", "名稱", new Binding(nameof(Card.DisplayName)), 420);
         if (_lib?.Section.CardType == CardType.Chara)
             AddColumn("game", "類型", new Binding(nameof(Card.GameText)), 70);
+        Columns.Columns.Add(new GridViewColumn
+        {
+            Header = new GridViewColumnHeader
+            {
+                Content = "模組", Tag = "mods", HorizontalContentAlignment = HorizontalAlignment.Left,
+                ToolTip = "和遊戲 mods 資料夾比對，卡片用到的模組是否都有安裝",
+            },
+            CellTemplate = (DataTemplate)Resources["ModsTemplate"],
+            Width = 90,
+        });
         AddColumn("size", "大小", new Binding(nameof(Card.SizeText)), 90);
         AddColumn("modified", "最後修改", new Binding(nameof(Card.Modified)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
         AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
@@ -420,6 +432,57 @@ public partial class MainWindow : Window
         UpdateCounts();
     }
 
+    private int _modCheckVersion;
+
+    /// <summary>
+    /// 在背景檢查還沒檢查過的卡缺少哪些模組，結果顯示在「模組」欄；欄位隱藏時不檢查（要讀完整張卡，很花時間）。
+    /// 已安裝的模組每次重新讀取區塊時重新掃描，所以裝了模組後按重新整理就會更新。
+    /// </summary>
+    private void StartModCheck()
+    {
+        // 先讓還在跑的檢查停下來（例如切換了區塊或把欄位隱藏）
+        var version = ++_modCheckVersion;
+        if (_lib == null || !Columns.Columns.Any(c => ColumnKey(c) == "mods")) return;
+        var cards = _cards.Where(c => c.MissingMods == null && c.Paths.Count > 0).ToList();
+        if (cards.Count == 0) return;
+        var gameRoot = _settings.GameRoot;
+        _ = Task.Run(() =>
+        {
+            Dictionary<string, InstalledMod> installed;
+            try
+            {
+                installed = ModIndex.Scan(gameRoot);
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (version == _modCheckVersion) StatusText.Text = "無法檢查模組：" + ex.Message;
+                });
+                return;
+            }
+            Parallel.ForEach(cards, new ParallelOptions { MaxDegreeOfParallelism = 2 }, (card, state) =>
+            {
+                if (version != _modCheckVersion)
+                {
+                    state.Stop();
+                    return;
+                }
+                var missing = CardModCache.Get(card.Paths[0]).Where(g => !installed.ContainsKey(g)).ToList();
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (version == _modCheckVersion) card.MissingMods = missing;
+                }, System.Windows.Threading.DispatcherPriority.Background);
+            });
+            CardModCache.Save();
+            Dispatcher.BeginInvoke(() =>
+            {
+                // 依模組排序時，結果出來後重新排一次
+                if (version == _modCheckVersion && _sortKey == "mods") RefreshView();
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        });
+    }
+
     private void UpdateCounts()
     {
         if (_lib == null) return;
@@ -477,7 +540,7 @@ public partial class MainWindow : Window
     private void Header_Click(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not GridViewColumnHeader { Tag: string key } || _view == null) return;
-        _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported";
+        _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported" or "mods";
         _sortKey = key;
         (Section.SortKey, Section.SortDesc) = (_sortKey, _sortDesc);
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
@@ -1255,6 +1318,7 @@ public partial class MainWindow : Window
 
         var newCards = results.Where(r => r.IsNew).Select(r => r.Card).Distinct().ToList();
         foreach (var card in newCards) _cards.Add(card);
+        if (newCards.Count > 0) StartModCheck();
         UpdateCounts();
 
         // 新卡直接加到目前瀏覽的項目（或最愛卡片）裡

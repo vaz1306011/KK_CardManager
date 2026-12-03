@@ -55,7 +55,9 @@ public sealed class Library
 
     public static Library Load(SectionConfig section, string userData)
     {
-        var lib = new Library(section, Path.GetFullPath(Path.Combine(userData, section.Path)));
+        var root = Path.GetFullPath(Path.Combine(userData, section.Path));
+        MigrateInbox(section, root);
+        var lib = new Library(section, root);
         foreach (var cat in section.Categories) lib.Items[cat.Name] = [];
         if (!Directory.Exists(lib.Root)) return lib;
 
@@ -86,6 +88,30 @@ public sealed class Library
     private static bool IsUnder(string path, string dir) =>
         SameDir(path, dir) || path.StartsWith(Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 測試資料夾的預設名稱從 temp 改成 new：設定還是舊的 temp 時，連遊戲資料夾裡的資料夾一起改名。
+    /// new 已經存在或被類別、最愛資料夾用掉時維持 temp。
+    /// </summary>
+    private static void MigrateInbox(SectionConfig section, string root)
+    {
+        const string oldName = "temp", newName = SectionConfig.DefaultInboxFolder;
+        if (!section.InboxFolder.Equals(oldName, StringComparison.OrdinalIgnoreCase)) return;
+        if (section.Categories.Any(c => c.Folder.Equals(newName, StringComparison.OrdinalIgnoreCase))
+            || section.EffectiveFavoriteFolder.Equals(newName, StringComparison.OrdinalIgnoreCase)) return;
+        var oldDir = Path.Combine(root, oldName);
+        var newDir = Path.Combine(root, newName);
+        if (Path.Exists(newDir)) return;
+        try
+        {
+            if (Directory.Exists(oldDir)) Directory.Move(oldDir, newDir);
+            section.InboxFolder = newName;
+        }
+        catch (Exception)
+        {
+            // 改名失敗（例如資料夾正在使用中）就先維持 temp，下次讀取再試
+        }
+    }
 
     public string CategoryDir(CategoryConfig cat) => Combine(Root, cat.Folder);
 
@@ -458,7 +484,7 @@ public sealed class Library
     #region 測試資料夾
 
     /// <summary>
-    /// 放入或移出測試資料夾（預設 temp）。測試資料夾和 tag、最愛無關，各自獨立保留一份。
+    /// 放入或移出測試資料夾（預設 new）。測試資料夾和 tag、最愛無關，各自獨立保留一份。
     /// 卡片沒有其他位置時不能移出。
     /// </summary>
     public void SetInTest(Card card, bool inTest)

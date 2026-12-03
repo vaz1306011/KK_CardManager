@@ -761,7 +761,7 @@ public partial class MainWindow : Window
         CardFavMenu.IsEnabled = _lib?.FavoriteDir != null && sel.Count > 0;
         CardFavMenu.Header = sel.Count > 0 && sel.All(c => c.IsFavorite) ? "移除最愛" : "加入最愛";
 
-        var test = _lib?.Section.InboxFolder ?? "temp";
+        var test = _lib?.Section.InboxFolder ?? SectionConfig.DefaultInboxFolder;
         CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
         CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
         CardTagMenu.IsEnabled = _lib != null && sel.Count > 0 && _lib.Categories.Count > 0;
@@ -1326,7 +1326,7 @@ public partial class MainWindow : Window
     private void OpenLocation(Card? card)
     {
         if (card == null || card.Paths.Count == 0) return;
-        // 依左側目前選的篩選決定開哪個位置，例如在 temp 裡就開 temp、在某作者底下就開作者資料夾
+        // 依左側目前選的篩選決定開哪個位置，例如在 new 裡就開 new、在某作者底下就開作者資料夾
         var dir = PreferredDir(_filter);
         var path = (dir == null ? null : card.Paths.FirstOrDefault(p => IsUnder(p, dir))) ?? card.Paths[0];
         OpenInFileManager(path, select: true);

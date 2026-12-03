@@ -27,7 +27,9 @@ public sealed class SectionConfig
     /// 測試資料夾（相對於區塊根目錄）：新匯入的卡會放一份在這裡，和 tag、最愛無關，
     /// 可以手動移入 / 移出；卡片沒有其他位置時也會留在這裡。
     /// </summary>
-    public string InboxFolder { get; set; } = "temp";
+    public string InboxFolder { get; set; } = DefaultInboxFolder;
+
+    public const string DefaultInboxFolder = "new";
 
     public List<CategoryConfig> Categories { get; set; } = [];
 

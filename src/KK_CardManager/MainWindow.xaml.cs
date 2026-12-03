@@ -742,6 +742,10 @@ public partial class MainWindow : Window
         CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
         CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
         CardTagMenu.IsEnabled = _lib != null && sel.Count > 0 && _lib.Categories.Count > 0;
+        var url = sel.FirstOrDefault()?.Url;
+        CardOpenUrlMenu.IsEnabled = url != null;
+        CardOpenUrlMenu.Header = url != null ? $"前往網站（{SiteUrl.Host(url)}）" : "前往網站";
+        CardEditUrlMenu.IsEnabled = _lib != null && sel.Count > 0;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -884,6 +888,10 @@ public partial class MainWindow : Window
             : isItem ? $"把「{node!.Label}」加入最愛" : "加入最愛";
         ItemRenameMenu.IsEnabled = isItem;
         ItemRenameMenu.Header = isItem ? $"重新命名「{node!.Label}」…" : "重新命名…";
+        var url = isItem ? _lib!.GetItemUrl(node!.Category!, node.Item!) : null;
+        ItemOpenUrlMenu.IsEnabled = url != null;
+        ItemOpenUrlMenu.Header = url != null ? $"前往網站（{SiteUrl.Host(url)}）" : "前往網站";
+        ItemEditUrlMenu.IsEnabled = isItem;
         ItemDeleteMenu.IsEnabled = isItem;
         ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : "刪除這個項目…";
     }
@@ -977,6 +985,28 @@ public partial class MainWindow : Window
         RefreshView();
     }
 
+    private void ItemOpenUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        OpenUrl(_lib.GetItemUrl(cat, item));
+    }
+
+    private void ItemEditUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        var input = Dialog.Input(this, $"{cat.Name}「{item.Replace('\\', '/')}」的網站（留空代表清除）：", Title,
+            _lib.GetItemUrl(cat, item) ?? "");
+        if (input == null) return;
+        try
+        {
+            _lib.SetItemUrl(cat, item, input);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "設定網站失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void ItemOpen_Click(object sender, RoutedEventArgs e)
     {
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
@@ -1065,6 +1095,51 @@ public partial class MainWindow : Window
     #region 其他操作
 
     private void OpenLocation_Click(object sender, RoutedEventArgs e) => OpenLocation(SelectedCards.FirstOrDefault());
+
+    private void CardOpenUrl_Click(object sender, RoutedEventArgs e) => OpenUrl(SelectedCards.FirstOrDefault()?.Url);
+
+    /// <summary>右鍵「編輯網站…」：套用到所有選取的卡，預設顯示第一張的網址。</summary>
+    private void CardEditUrl_Click(object sender, RoutedEventArgs e)
+    {
+        var cards = SelectedCards;
+        if (_lib == null || cards.Count == 0) return;
+        var target = cards.Count == 1 ? $"「{cards[0].DisplayName}」" : $"選取的 {cards.Count} 張卡";
+        var input = Dialog.Input(this, $"{target}的網站（留空代表清除）：", Title, cards[0].Url ?? "");
+        if (input == null) return;
+
+        var errors = new List<string>();
+        foreach (var c in cards)
+        {
+            try
+            {
+                _lib.SetCardUrl(c, input);
+            }
+            catch (InvalidOperationException ex)
+            {
+                Dialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{c.FileName}：{ex.Message}");
+            }
+        }
+        if (errors.Count > 0)
+            Dialog.Show(this, "部分卡片設定網站失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+    }
+
+    private void OpenUrl(string? url)
+    {
+        if (url == null) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "無法開啟網站：" + ex.Message, Title);
+        }
+    }
 
     private void CardList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {

@@ -142,6 +142,7 @@ public sealed class Library
             card = new Card(key, path);
             if (Section.CardType == CardType.Chara)
                 card.GameName = CardReader.Read(path).Name ?? "";
+            card.Url = LoadUrl(path, card.FileName);
             _byKey[key] = card;
             Cards.Add(card);
         }
@@ -150,6 +151,46 @@ public sealed class Library
         RebuildTags(card);
         return card;
     }
+
+    /// <summary>讀取卡片存好的網址；沒存過時依檔名自動比對，並存起來讓改名後也保留。</summary>
+    private static string? LoadUrl(string path, string fileName)
+    {
+        var stored = SiteUrl.Read(path);
+        if (stored != null) return stored.Length > 0 ? stored : null;
+        var auto = SiteUrl.Match(fileName);
+        if (auto != null)
+        {
+            try { SiteUrl.Write(path, auto); }
+            catch (Exception) { }
+        }
+        return auto;
+    }
+
+    #region 網站
+
+    /// <summary>設定卡片的網站，空字串代表清除（之後也不會再依檔名自動比對）。</summary>
+    public void SetCardUrl(Card card, string input)
+    {
+        var url = SiteUrl.Normalize(input);
+        SiteUrl.Write(card.Paths[0], url);
+        card.Url = url.Length > 0 ? url : null;
+    }
+
+    public string? GetItemUrl(CategoryConfig cat, string item)
+    {
+        var url = SiteUrl.Read(Path.Combine(CategoryDir(cat), item));
+        return string.IsNullOrEmpty(url) ? null : url;
+    }
+
+    /// <summary>設定項目（例如作者）的網站，存在項目資料夾上，空字串代表清除。</summary>
+    public void SetItemUrl(CategoryConfig cat, string item, string input)
+    {
+        var dir = Path.Combine(CategoryDir(cat), item);
+        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException($"找不到資料夾：{dir}");
+        SiteUrl.Write(dir, SiteUrl.Normalize(input));
+    }
+
+    #endregion
 
     private void RebuildTags(Card card)
     {

@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         var thumbSize = _settings.ThumbnailSize;
         InitializeComponent();
         CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
+        Columns.Columns.CollectionChanged += Columns_CollectionChanged;
         ThumbSlider.Value = thumbSize;
         ThumbSize = _settings.ThumbnailSize = thumbSize;
         Card.NameMode = _settings.NameMode;
@@ -139,9 +140,47 @@ public partial class MainWindow : Window
             Dialog.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
     }
 
+    private bool _buildingColumns;
+
+    private string? ColumnKey(GridViewColumn c) =>
+        c == _thumbColumn ? "thumb" : (c.Header as GridViewColumnHeader)?.Tag as string;
+
+    /// <summary>使用者拖曳調整欄位順序時記下來。</summary>
+    private void Columns_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (_buildingColumns || e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Move) return;
+        Section.ColumnOrder = Columns.Columns.Select(ColumnKey).OfType<string>().ToList();
+    }
+
     private void BuildColumns()
     {
-        Columns.Columns.Clear();
+        _buildingColumns = true;
+        try
+        {
+            Columns.Columns.Clear();
+            AddColumns();
+            // 依上次的順序排；新出現的欄位維持原本相對順序接在後面
+            var order = Section.ColumnOrder;
+            var sorted = Columns.Columns
+                .Select((c, i) => (c, i))
+                .OrderBy(x => order.IndexOf(ColumnKey(x.c) ?? "") is var p and >= 0 ? p : order.Count + x.i)
+                .Select(x => x.c)
+                .ToList();
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                int from = Columns.Columns.IndexOf(sorted[i]);
+                if (from != i) Columns.Columns.Move(from, i);
+            }
+        }
+        finally
+        {
+            _buildingColumns = false;
+        }
+        UpdateHeaders();
+    }
+
+    private void AddColumns()
+    {
         _thumbColumn = new GridViewColumn
         {
             CellTemplate = (DataTemplate)Resources["ThumbTemplate"],
@@ -163,7 +202,6 @@ public partial class MainWindow : Window
         AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
         foreach (var cat in _lib?.Categories ?? [])
             AddColumn("cat:" + cat.Name, cat.Name, new Binding($"[{cat.Name}]"), 170);
-        UpdateHeaders();
     }
 
     private void AddColumn(string key, string header, Binding binding, double width) =>

@@ -44,6 +44,9 @@ public sealed class SectionConfig
     public string SortKey { get; set; } = "imported";
     public bool SortDesc { get; set; } = true;
 
+    /// <summary>清單欄位的排列順序（欄位 key）；沒記到的欄位接在後面。</summary>
+    public List<string> ColumnOrder { get; set; } = [];
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string EffectiveFavoriteFolder =>
         FavoriteFolder ?? (Key is "female" or "male" ? @"作者\#Fevorite" : "");

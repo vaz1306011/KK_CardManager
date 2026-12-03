@@ -547,7 +547,24 @@ public partial class MainWindow : Window
     private static void OpenLocation(Card? card)
     {
         var path = card?.Paths.FirstOrDefault();
-        if (path != null) Process.Start("explorer.exe", $"/select,\"{path}\"");
+        if (path == null) return;
+        var dopusrt = FindDopusRt();
+        if (dopusrt != null)
+            Process.Start(dopusrt, $"/cmd Go \"{path}\"");
+        else
+            Process.Start("explorer.exe", $"/select,\"{path}\"");
+    }
+
+    /// <summary>有安裝 Directory Opus 並設為預設資料夾開啟方式時，回傳 dopusrt.exe 路徑。</summary>
+    private static string? FindDopusRt()
+    {
+        var verb = Registry.ClassesRoot.OpenSubKey(@"Directory\shell")?.GetValue(null) as string;
+        if (verb == null || !verb.Contains("dopus", StringComparison.OrdinalIgnoreCase)) return null;
+        var dopus = Registry.LocalMachine
+            .OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\dopus.exe")?.GetValue(null) as string;
+        if (string.IsNullOrEmpty(dopus)) return null;
+        var rt = Path.Combine(Path.GetDirectoryName(dopus.Trim('"'))!, "dopusrt.exe");
+        return File.Exists(rt) ? rt : null;
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();

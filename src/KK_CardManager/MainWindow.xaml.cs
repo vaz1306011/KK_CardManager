@@ -519,9 +519,23 @@ public partial class MainWindow : Window
         }
         RefreshView();
         UpdatePickerValues();
+        if (item != null) GrowColumnToFit("cat:" + cat.Name);
 
         if (errors.Count > 0)
             Dialog.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+    }
+
+    /// <summary>欄位寬度容不下內容時自動加寬（只加寬、不縮窄），量法跟「調整所有欄位至最適大小」相同。</summary>
+    private void GrowColumnToFit(string key)
+    {
+        if (Columns.Columns.FirstOrDefault(c => ColumnKey(c) == key) is not { } col) return;
+        double old = col.ActualWidth;
+        col.Width = old;
+        col.Width = double.NaN;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Columns.Columns.Contains(col)) col.Width = Math.Max(old, col.ActualWidth);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     #endregion

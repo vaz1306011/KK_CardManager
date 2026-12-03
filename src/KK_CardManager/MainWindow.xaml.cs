@@ -477,9 +477,34 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
     }
 
+    private bool _bringingIntoView;
+
+    /// <summary>
+    /// 捲到節點時只做垂直捲動：名稱很長的節點預設會往右捲到能看到整行，
+    /// 改成用目前畫面左邊的位置重新要求一次，維持原本的水平位置。
+    /// </summary>
     private void FilterTree_RequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
     {
-        if (_treeFirstClick) e.Handled = true;
+        if (_treeFirstClick)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (_bringingIntoView || e.TargetObject is not FrameworkElement target
+            || target.FindAncestor<ScrollContentPresenter>() is not { } viewport) return;
+
+        e.Handled = true;
+        var rect = e.TargetRect.IsEmpty ? new Rect(0, 0, target.ActualWidth, target.ActualHeight) : e.TargetRect;
+        var left = viewport.TranslatePoint(new Point(0, 0), target).X;
+        _bringingIntoView = true;
+        try
+        {
+            target.BringIntoView(new Rect(left, rect.Y, 1, rect.Height));
+        }
+        finally
+        {
+            _bringingIntoView = false;
+        }
     }
 
     // 左側節點的瀏覽歷史（存 key，重建樹後節點物件會換掉）；切換區塊時清空

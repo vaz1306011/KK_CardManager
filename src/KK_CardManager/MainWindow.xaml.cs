@@ -1052,9 +1052,27 @@ public partial class MainWindow : Window
         {
             Dialog.Show(this, ex.Message, Title);
         }
-        BuildPickers();
-        BuildTree();
-        RefreshView();
+        foreach (var p in _pickers) SetPickerItems(p);
+        UpdateFavoriteTreeItems();
+    }
+
+    /// <summary>最愛項目有變時只更新「★ 最愛項目」底下的節點，捲動位置和其他節點都不動。</summary>
+    private void UpdateFavoriteTreeItems()
+    {
+        if (_lib == null || FilterNode.UpdateFavoriteItems(_filterRoots, _lib) is not { } added)
+        {
+            BuildTree();
+            RefreshView();
+            return;
+        }
+        foreach (var n in added) _watchExpanded?.Invoke(n);
+        ApplyTreeSearch();
+        UpdateCounts();
+        var favRoot = _filterRoots.First(r => r.Key == "favitem");
+        if (_filter == favRoot)
+            RefreshView(); // 「★ 最愛項目」的清單內容跟著變
+        else if (_filter != null && _filter.Key.StartsWith("favitem:") && !favRoot.Children.Contains(_filter))
+            favRoot.IsSelected = true; // 目前選取的最愛項目被移出最愛，改選「★ 最愛項目」（選取變更時會重新整理清單）
     }
 
     private void ItemOpenUrl_Click(object sender, RoutedEventArgs e)

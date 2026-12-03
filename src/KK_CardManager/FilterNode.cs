@@ -80,26 +80,7 @@ public sealed class FilterNode : INotifyPropertyChanged
         {
             roots.Add(new() { Key = "fav", Label = "★ 最愛卡片", Match = c => c.IsFavorite });
             var favItems = new FilterNode { Key = "favitem", Label = "★ 最愛項目", Match = lib.HasFavoriteItem };
-            // 底下列出每個最愛項目（例如最愛作者），點了只看那一個
-            var favs = lib.Categories
-                .SelectMany(cat => lib.Items[cat.Name].Where(i => lib.IsFavoriteItem(cat.Name, i)).Select(i => (cat, i)))
-                .ToList();
-            bool multiCat = favs.Select(f => f.cat).Distinct().Count() > 1;
-            foreach (var (cat, it) in favs)
-            {
-                var name = cat.Name;
-                var prefix = it + "\\";
-                favItems.Children.Add(new FilterNode
-                {
-                    Key = $"favitem:{name}:{it}",
-                    CountKey = $"item:{name}:{it}",
-                    Label = (multiCat ? name + "：" : "") + it.Replace('\\', '/'),
-                    Category = cat,
-                    Item = it,
-                    Match = c => c.TagsOf(name).Any(t =>
-                        t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
-                });
-            }
+            foreach (var n in FavoriteItemNodes(lib)) favItems.Children.Add(n);
             roots.Add(favItems);
             roots.Add(new() { Key = "sep:fav", Label = "", Match = _ => false, IsSeparator = true });
         }
@@ -124,6 +105,62 @@ public sealed class FilterNode : INotifyPropertyChanged
             roots.Add(catNode);
         }
         return roots;
+    }
+
+    /// <summary>「★ 最愛項目」底下的每個最愛項目（例如最愛作者），點了只看那一個。</summary>
+    private static List<FilterNode> FavoriteItemNodes(Library lib)
+    {
+        var favs = lib.Categories
+            .SelectMany(cat => lib.Items[cat.Name].Where(i => lib.IsFavoriteItem(cat.Name, i)).Select(i => (cat, i)))
+            .ToList();
+        bool multiCat = favs.Select(f => f.cat).Distinct().Count() > 1;
+        return favs.Select(f =>
+        {
+            var (cat, it) = f;
+            var name = cat.Name;
+            var prefix = it + "\\";
+            return new FilterNode
+            {
+                Key = $"favitem:{name}:{it}",
+                CountKey = $"item:{name}:{it}",
+                Label = (multiCat ? name + "：" : "") + it.Replace('\\', '/'),
+                Category = cat,
+                Item = it,
+                Match = c => c.TagsOf(name).Any(t =>
+                    t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
+            };
+        }).ToList();
+    }
+
+    /// <summary>
+    /// 最愛項目有變時只更新「★ 最愛項目」底下的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）。
+    /// 已經在的節點保留原本的物件，傳回新加入的節點；找不到「★ 最愛項目」時傳回 null。
+    /// </summary>
+    public static List<FilterNode>? UpdateFavoriteItems(List<FilterNode> roots, Library lib)
+    {
+        if (roots.FirstOrDefault(r => r.Key == "favitem") is not { } favItems) return null;
+        var fresh = FavoriteItemNodes(lib);
+        var keep = favItems.Children.ToDictionary(n => n.Key, StringComparer.OrdinalIgnoreCase);
+        var added = new List<FilterNode>();
+        // 分類數從一個變多個（或反過來）時名稱前綴會變，這種情況整批換掉
+        bool sameLabels = fresh.All(n => !keep.TryGetValue(n.Key, out var old) || old.Label == n.Label);
+        for (int i = favItems.Children.Count - 1; i >= 0; i--)
+            if (!sameLabels || !fresh.Any(n => n.Key.Equals(favItems.Children[i].Key, StringComparison.OrdinalIgnoreCase)))
+                favItems.Children.RemoveAt(i);
+        for (int i = 0; i < fresh.Count; i++)
+        {
+            if (sameLabels && keep.TryGetValue(fresh[i].Key, out var old))
+            {
+                int from = favItems.Children.IndexOf(old);
+                if (from != i) favItems.Children.Move(from, i);
+            }
+            else
+            {
+                favItems.Children.Insert(i, fresh[i]);
+                added.Add(fresh[i]);
+            }
+        }
+        return added;
     }
 
     private static FilterNode ItemNode(CategoryConfig cat, string it)

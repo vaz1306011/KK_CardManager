@@ -767,7 +767,7 @@ public partial class MainWindow : Window
         CardRenameCharaMenu.IsEnabled = _lib != null && sel.Count == 1 && sel[0].GameName != null;
         var url = sel.FirstOrDefault()?.Url;
         CardOpenUrlMenu.IsEnabled = url != null;
-        CardOpenUrlMenu.Header = url != null ? $"前往網站（{SiteUrl.Host(url)}）" : "前往網站";
+        CardOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         CardEditUrlMenu.IsEnabled = _lib != null && sel.Count > 0;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
@@ -913,7 +913,7 @@ public partial class MainWindow : Window
         ItemRenameMenu.Header = isItem ? $"重新命名「{node!.Label}」…" : "重新命名…";
         var url = isItem ? _lib!.GetItemUrl(node!.Category!, node.Item!) : null;
         ItemOpenUrlMenu.IsEnabled = url != null;
-        ItemOpenUrlMenu.Header = url != null ? $"前往網站（{SiteUrl.Host(url)}）" : "前往網站";
+        ItemOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         ItemEditUrlMenu.IsEnabled = isItem;
         ItemDeleteMenu.IsEnabled = isItem;
         ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : "刪除這個項目…";

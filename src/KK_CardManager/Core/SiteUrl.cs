@@ -52,14 +52,20 @@ public static partial class SiteUrl
     public static bool IsWebUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
-    /// <summary>寫入網址（空字串代表清除），不改動檔案 / 資料夾的修改時間；唯讀的檔案寫完會設回唯讀。</summary>
+    /// <summary>
+    /// 寫入網址（空字串代表清除），不改動檔案 / 資料夾的修改時間。
+    /// 唯讀的檔案 / 資料夾無法寫入替代資料流，所以先拿掉唯讀，寫完再設回。
+    /// </summary>
     public static void Write(string path, string url)
     {
         if (Directory.Exists(path))
         {
-            var dirTime = Directory.GetLastWriteTimeUtc(path);
-            File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
-            Directory.SetLastWriteTimeUtc(path, dirTime);
+            FileUtil.WithWritable(path, () =>
+            {
+                var dirTime = Directory.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
+                Directory.SetLastWriteTimeUtc(path, dirTime);
+            });
             return;
         }
         FileUtil.WithWritable(path, () =>
@@ -84,7 +90,14 @@ public static partial class SiteUrl
         return s;
     }
 
-    /// <summary>選單上顯示用的網站名稱。</summary>
-    public static string Host(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
+    /// <summary>「前往網站」選單的文字，認得的網站直接寫名字，其他附上網域。</summary>
+    public static string OpenMenuHeader(string? url)
+    {
+        if (url == null) return "前往網站";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return $"前往網站（{url}）";
+        var host = uri.Host.ToLowerInvariant();
+        if (host == "pixiv.net" || host.EndsWith(".pixiv.net")) return "前往 pixiv";
+        if (host == "db.bepis.moe") return "前往 BepisDB";
+        return $"前往網站（{uri.Host}）";
+    }
 }

@@ -334,13 +334,6 @@ public sealed class Library
         RebuildTags(card);
     }
 
-    /// <summary>拿掉卡片在某類別的所有項目。</summary>
-    public void ClearTags(Card card, CategoryConfig cat)
-    {
-        RemoveLinks(card, card.Paths.Where(p => Classify(p)?.Cat == cat).ToList());
-        RebuildTags(card);
-    }
-
     private void AddItem(CategoryConfig cat, string item)
     {
         var list = Items[cat.Name];

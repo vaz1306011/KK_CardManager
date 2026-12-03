@@ -25,17 +25,11 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal">
-                                <CheckBox x:Name="Check" IsThreeState="True" IsChecked="{Binding IsChecked, Mode=OneWay}"
+                                <CheckBox IsThreeState="True" IsChecked="{Binding IsChecked, Mode=OneWay}"
                                           IsHitTestVisible="False" Focusable="False" MinWidth="0" Margin="0,0,4,0"
                                           VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Display}" VerticalAlignment="Center" />
                             </StackPanel>
-                            <DataTemplate.Triggers>
-                                <!-- 「（無）」不是項目，不顯示勾選框但保留位置對齊 -->
-                                <DataTrigger Binding="{Binding IsNone}" Value="True">
-                                    <Setter TargetName="Check" Property="Visibility" Value="Hidden" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

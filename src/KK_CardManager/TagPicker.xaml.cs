@@ -8,18 +8,16 @@ using System.Windows.Threading;
 namespace KK_CardManager;
 
 /// <summary>
-/// 某一個 tag 類別的下拉選單：可搜尋、勾選多個項目、新增項目、清除。
+/// 某一個 tag 類別的下拉選單：可搜尋、勾選多個項目、新增項目。
 /// 打開時選取卡片已有的項目排在最上面，左邊的勾選框顯示全部有（勾）、部分有（方塊）或沒有。
 /// </summary>
 public partial class TagPicker : UserControl
 {
-    /// <param name="value">項目名稱；null 是第一個「（無）」，代表清除這一類的 tag。</param>
-    public sealed class Entry(string? value, string text, bool favorite) : INotifyPropertyChanged
+    public sealed class Entry(string value, string text, bool favorite) : INotifyPropertyChanged
     {
-        public string? Value { get; } = value;
+        public string Value { get; } = value;
         public string Text { get; } = text;
         public bool Favorite { get; } = favorite;
-        public bool IsNone => Value == null;
         public string Display => Favorite ? "★ " + Text : Text;
 
         private bool? _isChecked = false;
@@ -39,7 +37,6 @@ public partial class TagPicker : UserControl
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 
-    private readonly Entry _none = new(null, "（無）", false);
     private List<Entry> _items = [];
 
     /// <summary>選取的卡各項目有幾張。</summary>
@@ -52,9 +49,6 @@ public partial class TagPicker : UserControl
 
     /// <summary>勾選（true）或取消（false）某個項目。</summary>
     public event Action<TagPicker, string, bool>? Toggled;
-
-    /// <summary>選了「（無）」，清除這一類的所有項目。</summary>
-    public event Action<TagPicker>? Cleared;
 
     /// <summary>下拉面板打開前（可以在這時設定 <see cref="SetSelection"/>）。</summary>
     public event Action<TagPicker>? Opening;
@@ -117,7 +111,7 @@ public partial class TagPicker : UserControl
 
     private void UpdateChecks()
     {
-        foreach (var e in _items) e.IsChecked = StateOf(e.Value!);
+        foreach (var e in _items) e.IsChecked = StateOf(e.Value);
     }
 
     private static string Display(string item) => item.Replace('\\', '/');
@@ -202,13 +196,11 @@ public partial class TagPicker : UserControl
         var matched = _items
             .Where(i => f.Length == 0 || i.Text.Contains(f, StringComparison.CurrentCultureIgnoreCase))
             .ToList();
-        // 沒有搜尋時第一個放「（無）」，但預設反白下一個，避免直接按 Enter 就清掉 tag
-        var shown = (f.Length == 0 ? [_none] : Enumerable.Empty<Entry>())
-            .Concat(matched.Where(i => _pinned.Contains(i.Value!)))
-            .Concat(matched.Where(i => !_pinned.Contains(i.Value!)))
+        var shown = matched.Where(i => _pinned.Contains(i.Value))
+            .Concat(matched.Where(i => !_pinned.Contains(i.Value)))
             .ToList();
         List.ItemsSource = shown;
-        if (shown.Count > 0) List.SelectedIndex = shown[0] == _none && shown.Count > 1 ? 1 : 0;
+        if (shown.Count > 0) List.SelectedIndex = 0;
 
         bool exact = matched.Any(i => string.Equals(i.Text, f.Replace('\\', '/'), StringComparison.CurrentCultureIgnoreCase));
         AddButton.Visibility = f.Length > 0 && !exact ? Visibility.Visible : Visibility.Collapsed;
@@ -218,12 +210,6 @@ public partial class TagPicker : UserControl
     /// <summary>切換勾選：選取的卡都有時拿掉，否則全部加上。面板維持打開，可以接著勾下一個。</summary>
     private void Choose(Entry entry)
     {
-        if (entry.Value == null)
-        {
-            Toggle.IsChecked = false;
-            Cleared?.Invoke(this);
-            return;
-        }
         bool add = entry.IsChecked != true;
         if (add) _pinned.Add(entry.Value);
         Toggled?.Invoke(this, entry.Value, add);
@@ -262,7 +248,7 @@ public partial class TagPicker : UserControl
                 else if (List.SelectedItem is Entry s)
                 {
                     Choose(s);
-                    if (s.Value != null && FilterBox.Text.Length > 0) FilterBox.Clear();
+                    if (FilterBox.Text.Length > 0) FilterBox.Clear();
                 }
                 e.Handled = true;
                 break;

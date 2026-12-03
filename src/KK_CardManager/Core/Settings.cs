@@ -40,6 +40,9 @@ public sealed class SectionConfig
     /// <summary>上次離開時左側選取的節點，重開或切回這個區塊時還原。</summary>
     public string? LastFilter { get; set; }
 
+    /// <summary>左側樹展開的節點；null 代表沒記錄過，預設展開各類別。</summary>
+    public List<string>? ExpandedNodes { get; set; }
+
     /// <summary>清單排序的欄位與方向。</summary>
     public string SortKey { get; set; } = "imported";
     public bool SortDesc { get; set; } = true;
@@ -121,7 +124,11 @@ public sealed class Settings
             if (File.Exists(FilePath))
             {
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath));
-                if (s is { Sections.Count: > 0 }) return s;
+                if (s is { Sections.Count: > 0 })
+                {
+                    s._lastSaved = JsonSerializer.Serialize(s, JsonOptions);
+                    return s;
+                }
             }
         }
         catch (Exception)
@@ -130,9 +137,18 @@ public sealed class Settings
         return new Settings();
     }
 
+    /// <summary>上次寫入檔案的內容，沒有變化就不重寫。</summary>
+    private string? _lastSaved;
+
+    /// <summary>有變化才寫入；先寫到暫存檔再取代，避免寫到一半當掉把設定檔弄壞。</summary>
     public void Save()
     {
+        var json = JsonSerializer.Serialize(this, JsonOptions);
+        if (json == _lastSaved) return;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
+        var temp = FilePath + ".tmp";
+        File.WriteAllText(temp, json);
+        File.Move(temp, FilePath, overwrite: true);
+        _lastSaved = json;
     }
 }

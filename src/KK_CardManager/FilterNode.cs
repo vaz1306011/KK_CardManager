@@ -100,7 +100,7 @@ public sealed class FilterNode : INotifyPropertyChanged
                 var node = new FilterNode
                 {
                     Key = $"item:{name}:{it}",
-                    Label = lib.IsFavoriteItem(name, it) ? "★ " + label : label,
+                    Label = label,
                     Category = cat,
                     Item = it,
                     Match = c => c.TagsOf(name).Any(t =>

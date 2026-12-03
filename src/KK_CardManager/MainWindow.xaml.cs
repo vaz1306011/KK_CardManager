@@ -393,7 +393,7 @@ public partial class MainWindow : Window
         ItemOpenMenu.IsEnabled = isItem;
         ItemFavMenu.IsEnabled = isItem && _lib!.FavoriteDir != null;
         ItemFavMenu.Header = isItem && _lib!.IsFavoriteItem(node!.Category!.Name, node.Item!)
-            ? $"把「{node.Label.TrimStart('★', ' ')}」移出最愛"
+            ? $"把「{node.Label}」移出最愛"
             : isItem ? $"把「{node!.Label}」加入最愛" : "加入最愛";
     }
 

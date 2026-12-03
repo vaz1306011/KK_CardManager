@@ -63,8 +63,21 @@ public enum NameMode
     FileName,
 }
 
+/// <summary>主視窗還原狀態時的位置與大小，以及是否最大化。</summary>
+public sealed class WindowPlacement
+{
+    public double Left { get; set; }
+    public double Top { get; set; }
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public bool Maximized { get; set; }
+}
+
 public sealed class Settings
 {
+    /// <summary>null 代表沒記錄過，用預設大小置中。</summary>
+    public WindowPlacement? Window { get; set; }
+
     public NameMode NameMode { get; set; } = NameMode.Both;
 
     /// <summary>右鍵的「尋找相同作者 / 作品…」合併成一個二級選單；false 則每個類別各一項放在第一層。</summary>

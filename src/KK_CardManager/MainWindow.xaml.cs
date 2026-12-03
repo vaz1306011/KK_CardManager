@@ -52,6 +52,32 @@ public partial class MainWindow : Window
         ThumbSize = _settings.ThumbnailSize = thumbSize;
         Card.NameMode = _settings.NameMode;
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
+        RestoreWindowPlacement();
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        if (_settings.Window is not { Width: > 0, Height: > 0 } p) return;
+        // 上次的位置如果已經不在任何螢幕範圍內（例如拔掉外接螢幕），就維持預設置中
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var bounds = new Rect(p.Left, p.Top, p.Width, p.Height);
+        if (!screen.IntersectsWith(bounds) || Rect.Intersect(screen, bounds) is { Width: < 100 } or { Height: < 50 }) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        (Left, Top, Width, Height) = (p.Left, p.Top, p.Width, p.Height);
+        if (p.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowPlacement()
+    {
+        // 最大化或最小化時 Left/Top/Width/Height 不是一般狀態的值，改用 RestoreBounds
+        var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (r.IsEmpty) return;
+        _settings.Window = new WindowPlacement
+        {
+            Left = r.Left, Top = r.Top, Width = r.Width, Height = r.Height,
+            Maximized = WindowState == WindowState.Maximized,
+        };
     }
 
     private void NameModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -71,7 +97,11 @@ public partial class MainWindow : Window
         if (!Directory.Exists(UserData)) ChooseGameRoot();
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e) => SaveSettings();
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        SaveWindowPlacement();
+        SaveSettings();
+    }
 
     private void SaveSettings()
     {

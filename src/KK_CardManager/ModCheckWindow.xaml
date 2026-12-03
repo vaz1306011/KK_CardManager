@@ -15,11 +15,13 @@
             <Button Content="關閉" MinWidth="80" IsCancel="True" Click="Close_Click" />
         </StackPanel>
 
-        <ListView x:Name="List" SelectionMode="Extended">
+        <ListView x:Name="List" SelectionMode="Extended" MouseDoubleClick="List_MouseDoubleClick"
+                  ToolTip="雙擊缺少的模組用 Google 搜尋">
             <ListView.ContextMenu>
-                <ContextMenu>
+                <ContextMenu Opened="ListMenu_Opened">
+                    <MenuItem x:Name="SearchMenu" Header="用 Google 搜尋" Click="Search_Click" />
+                    <MenuItem x:Name="OpenLocationMenu" Header="開啟檔案位置" Click="OpenLocation_Click" />
                     <MenuItem Header="複製 GUID" Click="CopySelected_Click" InputGestureText="Ctrl+C" />
-                    <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
                 </ContextMenu>
             </ListView.ContextMenu>
             <ListView.View>

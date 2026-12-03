@@ -582,6 +582,15 @@ public sealed class Library
         }
     }
 
+    /// <summary>修改角色名稱：直接改寫卡片檔案內容，所有硬連結會一起更新。</summary>
+    public void RenameChara(Card card, string lastName, string firstName)
+    {
+        var path = card.Paths[0];
+        CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim());
+        card.GameName = CardReader.Read(path).Name ?? "";
+        card.RefreshFileInfo();
+    }
+
     #endregion
 
     /// <summary>把卡片的所有位置移到資源回收筒。</summary>

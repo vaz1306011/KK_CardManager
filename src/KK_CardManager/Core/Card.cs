@@ -14,15 +14,26 @@ public sealed class Card : INotifyPropertyChanged
     public List<string> Paths { get; } = [];
 
     public string FileName { get; private set; }
-    public long Size { get; }
+    public long Size { get; private set; }
     public string SizeText => FileUtil.FormatSize(Size);
-    public DateTime Modified { get; }
+    public DateTime Modified { get; private set; }
 
     /// <summary>匯入時間：檔案建立時間（所有硬連結共用）。</summary>
     public DateTime Imported { get; }
 
     /// <summary>遊戲內讀到的名稱（角色卡的角色名）。角色名留空時為空字串；沒有角色名的卡（例如場景卡）為 null。</summary>
-    public string? GameName { get; internal set; }
+    public string? GameName
+    {
+        get => _gameName;
+        internal set
+        {
+            _gameName = value;
+            OnPropertyChanged(nameof(GameName));
+            OnPropertyChanged(nameof(DisplayName));
+        }
+    }
+
+    private string? _gameName;
 
     /// <summary>名稱欄的顯示方式，所有卡片共用。</summary>
     public static NameMode NameMode { get; set; } = NameMode.Both;
@@ -59,6 +70,17 @@ public sealed class Card : INotifyPropertyChanged
         FileName = name;
         OnPropertyChanged(nameof(FileName));
         OnPropertyChanged(nameof(DisplayName));
+    }
+
+    /// <summary>檔案內容被改寫後重新讀取大小與修改時間。</summary>
+    internal void RefreshFileInfo()
+    {
+        var fi = new FileInfo(Paths[0]);
+        Size = fi.Length;
+        Modified = fi.LastWriteTime;
+        OnPropertyChanged(nameof(Size));
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(Modified));
     }
 
     public IReadOnlyList<string> TagsOf(string category) =>

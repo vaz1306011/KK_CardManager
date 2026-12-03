@@ -743,6 +743,7 @@ public partial class MainWindow : Window
         CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
         CardTagMenu.IsEnabled = _lib != null && sel.Count > 0 && _lib.Categories.Count > 0;
         CardRenameFileMenu.IsEnabled = _lib != null && sel.Count == 1;
+        CardRenameCharaMenu.IsEnabled = _lib != null && sel.Count == 1 && sel[0].GameName != null;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -1182,6 +1183,34 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        RefreshView();
+    }
+
+    private void CardRenameChara_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || SelectedCards is not [var card] || card.GameName == null) return;
+        string last, first;
+        try
+        {
+            (last, first) = CharaNameEditor.Read(card.Paths[0]);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var input = Dialog.InputFields(this, $"修改「{card.FileName}」的角色名稱（會直接改寫卡片檔案）：", Title,
+            [("姓", last), ("名", first)]);
+        if (input == null || (input[0].Trim() == last && input[1].Trim() == first)) return;
+        try
+        {
+            _lib.RenameChara(card, input[0], input[1]);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "修改失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         RefreshView();

@@ -57,7 +57,7 @@ public static class CardReader
         return new CardInfo(CardType.Unknown, null);
     }
 
-    private static bool SkipPng(BinaryReader br)
+    internal static bool SkipPng(BinaryReader br)
     {
         var sig = br.ReadBytes(8);
         if (sig.Length != 8 || sig[0] != 0x89 || sig[1] != 'P' || sig[2] != 'N' || sig[3] != 'G')

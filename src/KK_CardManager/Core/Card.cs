@@ -13,7 +13,7 @@ public sealed class Card : INotifyPropertyChanged
     /// <summary>這張卡的所有硬連結位置。</summary>
     public List<string> Paths { get; } = [];
 
-    public string FileName { get; }
+    public string FileName { get; private set; }
     public long Size { get; }
     public string SizeText => FileUtil.FormatSize(Size);
     public DateTime Modified { get; }
@@ -51,6 +51,14 @@ public sealed class Card : INotifyPropertyChanged
         Size = fi.Length;
         Modified = fi.LastWriteTime;
         Imported = fi.CreationTime;
+    }
+
+    /// <summary>檔案改名後更新檔名。</summary>
+    internal void SetFileName(string name)
+    {
+        FileName = name;
+        OnPropertyChanged(nameof(FileName));
+        OnPropertyChanged(nameof(DisplayName));
     }
 
     public IReadOnlyList<string> TagsOf(string category) =>

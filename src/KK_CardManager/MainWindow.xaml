@@ -142,6 +142,7 @@
                                     <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
                                     <MenuItem x:Name="CardTestMenu" Click="CardTest_Click" InputGestureText="Ctrl+T" />
                                     <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
+                                    <MenuItem x:Name="CardRenameFileMenu" Header="修改檔案名稱…" Click="CardRenameFile_Click" InputGestureText="F2" />
                                     <Separator />
                                     <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />
                                 </ContextMenu>

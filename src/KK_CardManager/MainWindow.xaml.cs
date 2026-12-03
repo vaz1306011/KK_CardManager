@@ -325,6 +325,26 @@ public partial class MainWindow : Window
         UpdateHeaders();
     }
 
+    /// <summary>
+    /// 把縮圖以外的欄位改成自動寬度，量完之後再固定成實際寬度，
+    /// 這樣寬度會被記下來，也不會在捲動時一直跟著內容變寬。
+    /// </summary>
+    private void AutoFitColumns_Click(object sender, RoutedEventArgs e)
+    {
+        var cols = Columns.Columns.Where(c => c != _thumbColumn).ToList();
+        foreach (var col in cols)
+        {
+            // 先設成目前寬度再設 NaN，確保寬度有變化、GridView 會重新量測
+            col.Width = col.ActualWidth;
+            col.Width = double.NaN;
+        }
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var col in cols.Where(c => Columns.Columns.Contains(c)))
+                col.Width = col.ActualWidth;
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void UpdateHeaders()
     {
         foreach (var col in Columns.Columns)

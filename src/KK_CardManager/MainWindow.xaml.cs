@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -451,11 +452,7 @@ public partial class MainWindow : Window
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
         var dir = Path.Combine(_lib.CategoryDir(cat), item);
         if (!Directory.Exists(dir)) return;
-        var dopusrt = FindDopusRt();
-        if (dopusrt != null)
-            Process.Start(dopusrt, $"/cmd Go \"{dir}\"");
-        else
-            Process.Start("explorer.exe", $"\"{dir}\"");
+        OpenInFileManager(dir, select: false);
     }
 
     #endregion
@@ -544,10 +541,99 @@ public partial class MainWindow : Window
         if (e.OriginalSource is FrameworkElement { DataContext: Card c }) OpenLocation(c);
     }
 
-    private static void OpenLocation(Card? card)
+    private void OpenLocation(Card? card)
     {
-        var path = card?.Paths.FirstOrDefault();
-        if (path != null) Process.Start("explorer.exe", $"/select,\"{path}\"");
+        if (card == null || card.Paths.Count == 0) return;
+        // 依左側目前選的篩選決定開哪個位置，例如在 temp 裡就開 temp、在某作者底下就開作者資料夾
+        var dir = PreferredDir(_filter);
+        var path = (dir == null ? null : card.Paths.FirstOrDefault(p => IsUnder(p, dir))) ?? card.Paths[0];
+        OpenInFileManager(path, select: true);
+    }
+
+    /// <summary>左側篩選節點對應的資料夾；「全部」等沒有對應資料夾的節點回傳 null。</summary>
+    private string? PreferredDir(FilterNode? node)
+    {
+        if (_lib == null || node == null) return null;
+        if (node is { Category: { } cat, Item: { } item }) return Path.Combine(_lib.CategoryDir(cat), item);
+        if (node.Key == "test") return _lib.InboxDir;
+        if (node.Key == "fav") return _lib.FavoriteDir;
+        if (node.Key.StartsWith("cat:"))
+            return _lib.Categories.FirstOrDefault(c => "cat:" + c.Name == node.Key) is { Folder.Length: > 0 } c
+                ? _lib.CategoryDir(c)
+                : null;
+        return null;
+    }
+
+    private static bool IsUnder(string path, string dir) =>
+        path.StartsWith(Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindow(string? className, string? windowName);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint hWnd, int nCmdShow);
+
+    private const int SW_RESTORE = 9;
+
+    /// <summary>用預設檔案管理器開啟資料夾；select 為 true 時開啟檔案所在資料夾並選取該檔案。</summary>
+    private static void OpenInFileManager(string path, bool select)
+    {
+        var dopusrt = FindDopusRt();
+        if (dopusrt == null)
+        {
+            Process.Start("explorer.exe", select ? $"/select,\"{path}\"" : $"\"{path}\"");
+            return;
+        }
+        var rt = Process.Start(dopusrt, $"/cmd Go \"{path}\" NEWTAB");
+        if (rt != null) _ = BringOpusToFrontAsync(rt);
+    }
+
+    /// <summary>
+    /// Opus 用現有視窗開啟時不會自己跳到前面，而背景的 dopus.exe 也拿不到前景權，
+    /// 所以等它切換完資料夾後，由目前在前景的本程式把 Opus 視窗拉上來。
+    /// </summary>
+    private static async Task BringOpusToFrontAsync(Process rt)
+    {
+        using (rt)
+        using (var cts = new CancellationTokenSource(2000))
+        {
+            try { await rt.WaitForExitAsync(cts.Token); } catch (OperationCanceledException) { }
+        }
+        nint hwnd = 0;
+        // 沒有開著的 Opus 視窗時會新開一個，等它出現
+        for (int i = 0; i < 30 && hwnd == 0; i++)
+        {
+            hwnd = FindWindow("dopus.lister", null);
+            if (hwnd == 0) await Task.Delay(100);
+        }
+        if (hwnd == 0) return;
+        await Task.Delay(100);
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+    }
+
+    /// <summary>有安裝 Directory Opus 並設為預設資料夾開啟方式時，回傳 dopusrt.exe 路徑。</summary>
+    private static string? FindDopusRt()
+    {
+        // Opus 取代檔案總管時會把 Folder（部分設定是 Directory）的預設動作改成 openindopus
+        bool isDefault = new[] { @"Folder\shell", @"Directory\shell" }.Any(k =>
+            Registry.ClassesRoot.OpenSubKey(k)?.GetValue(null) is string verb
+            && verb.Contains("dopus", StringComparison.OrdinalIgnoreCase));
+        if (!isDefault) return null;
+        var dopus = Registry.LocalMachine
+            .OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\dopus.exe")?.GetValue(null) as string;
+        if (string.IsNullOrEmpty(dopus)) return null;
+        var rt = Path.Combine(Path.GetDirectoryName(dopus.Trim('"'))!, "dopusrt.exe");
+        return File.Exists(rt) ? rt : null;
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();

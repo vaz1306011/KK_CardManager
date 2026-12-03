@@ -1,44 +1,62 @@
 # KK Card Manager
 
-Koikatsu 角色卡 / 場景卡的獨立管理工具，直接管理遊戲 `UserData` 裡的卡片資料夾。
+[繁體中文](README.zh-TW.md)
 
-## 運作方式
+A standalone manager for Koikatsu character and scene cards. It works directly on the card folders in the game's `UserData`.
 
-資料夾結構本身就是 tag 資料，不另外存資料庫，不用工具時在遊戲裡看資料夾樹也一樣能用：
+> The interface is in Traditional Chinese.
 
-- **類別**：區塊根目錄（例如 `UserData\chara\female`）底下的資料夾，例如 `作者`、`作品`
-- **項目**：類別資料夾裡的子資料夾，可以分層（例如 `作品\#遊戲\某作品`）
-- **tag**：卡片在 `類別\項目\` 裡有一個硬連結，就代表有這個 tag
-- 同一張卡的所有位置都是硬連結，指向同一個實體檔案，不佔額外空間
-- 沒有任何 tag 的卡放在未分類資料夾（預設 `temp`）
-- **最愛**：最愛資料夾（預設 `作者\#Fevorite`）不算作者項目，而是獨立的標記
-  - 卡片在最愛資料夾裡有硬連結 = 最愛卡片，清單的 ★ 欄可直接切換（Ctrl+D），改作者時不受影響
-  - 最愛資料夾裡指向項目資料夾的 junction = 最愛項目（例如最愛作者），在左側項目上按右鍵切換
+## Installation
 
-## 功能
+Download `KK_CardManager.exe` from [Releases](../../releases/latest) and run it. No separate .NET install is needed.
 
-- 類似檔案總管的清單：縮圖、名稱、大小、最後修改、匯入時間、各類別的 tag，每一欄都能排序
-- 上方的 tag 選單：為選取的卡片勾選各類別的項目（同一類可以多個，例如多個作者、多個作品），已經有的排在最上面，可搜尋、直接輸入新項目
-- 左側依類別 / 項目篩選，項目包含底下子資料夾的卡片
-- 拖入卡片或資料夾匯入：內容相同的卡會直接選取既有的那張，新卡放進未分類資料夾
-- 類別設定：新增類別會在遊戲資料夾建立同名資料夾
-- 區塊：女性角色、男性角色、場景、服裝
-- 刪除卡片會把所有位置移到資源回收筒
+## How it works
 
-快捷鍵：F5 重新整理、Ctrl+F 搜尋、Del 刪除、雙擊開啟檔案位置。
+The folder structure itself is the tag data. There is no separate database, so the folder tree still makes sense in the game when the tool isn't running:
 
-## 注意
+- **Category**: a folder under the section root (for example `UserData\chara\female`), such as `作者` (author) or `作品` (work)
+- **Item**: a subfolder inside a category folder; items can be nested (for example `作品\#遊戲\SomeWork`)
+- **Tag**: a card has a tag when it has a hard link in `Category\Item\`
+- All locations of the same card are hard links to one physical file, so they take no extra space
+- Cards without any tag go to the unsorted folder (`temp` by default)
+- **Favorites**: the favorites folder (`作者\#Fevorite` by default) is not an author item but a separate mark
+  - A card with a hard link in the favorites folder is a favorite card. Toggle it from the ★ column (Ctrl+D); changing the author doesn't affect it
+  - A junction in the favorites folder that points to an item folder is a favorite item (for example a favorite author). Toggle it by right-clicking the item on the left
 
-- 硬連結只能建在同一個 NTFS 磁碟上
-- 匯入時間取自檔案建立時間；舊的卡片是當初複製進來的時間
-- 掃描時不會進入 junction / 符號連結資料夾，避免同一個資料夾被算兩次
+## Features
 
-## 建置
+- An Explorer-like list: thumbnail, name, size, last modified, import time and a column for each category's tags, all sortable
+- Tag menu at the top: tick items of each category for the selected cards (a category can have several, for example multiple authors or works). Items the cards already have are listed first; you can search or type a new item
+- Filter by category / item on the left. An item includes the cards in its subfolders, and the tree has its own search box
+- Right-click an item on the left: toggle favorite, open the folder, rename it (card tags and favorites are updated too), open / edit its website, delete it
+- Right-click a card:
+  - Edit tags, find cards with the same tag
+  - Rename the file (F2): every hard link of the card is renamed together
+  - Change the character name: rewrites the name stored in the card
+  - Open / edit its website
+- Websites are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
+  - The URL is stored in an NTFS alternate data stream of the file, so the card content isn't changed and the URL follows the card through renames, moves and hard links
+- Drop cards or folders to import them: if an identical card already exists it is selected instead; new cards go to the unsorted folder
+- Category settings: adding a category creates a folder with the same name in the game folder
+- Sections: female characters, male characters, scenes, coordinates (outfits)
+- Deleting a card moves all of its locations to the Recycle Bin
 
-需要 .NET 10 SDK 以上。
+Shortcuts: F5 refresh, Ctrl+F search, F2 rename file, Del delete, double-click to open the file location.
+
+## Notes
+
+- Hard links only work within the same NTFS drive
+- Import time is the file creation time; for older cards it's when they were copied in
+- Junctions and symbolic links are skipped while scanning, so no folder is counted twice
+- Changing the character name rewrites the card file, so its hash changes
+- URLs stored in alternate data streams are lost when cards are copied to a non-NTFS drive or packed into a zip
+
+## Building
+
+Requires the .NET 10 SDK or newer.
 
 ```
 dotnet build -c Release
 ```
 
-設定檔存在 `%AppData%\KK_CardManager\settings.json`。
+Settings are stored in `%AppData%\KK_CardManager\settings.json`.

@@ -820,6 +820,8 @@ public partial class MainWindow : Window
         CardOpenUrlMenu.IsEnabled = url != null;
         CardOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         CardEditUrlMenu.IsEnabled = _lib != null && sel.Count > 0;
+        CardConvertMenu.Visibility = _lib?.Section.CardType == CardType.Chara ? Visibility.Visible : Visibility.Collapsed;
+        CardConvertMenu.IsEnabled = _lib != null && sel.Any(c => c.IsSunshine);
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -1581,7 +1583,7 @@ public partial class MainWindow : Window
         string last, first;
         try
         {
-            (last, first) = CharaNameEditor.Read(card.Paths[0]);
+            (last, first) = CharaCardEditor.Read(card.Paths[0]);
         }
         catch (Exception ex)
         {
@@ -1601,6 +1603,30 @@ public partial class MainWindow : Window
             return;
         }
         RefreshView();
+    }
+
+    /// <summary>右鍵「轉成 KK 卡…」：把選取的卡裡 Koikatsu Sunshine 的卡直接改寫成 KK 卡。</summary>
+    private void CardConvert_Click(object sender, RoutedEventArgs e)
+    {
+        var cards = SelectedCards.Where(c => c.IsSunshine).ToList();
+        if (_lib == null || cards.Count == 0) return;
+        var target = cards.Count == 1 ? $"「{cards[0].DisplayName}」" : $"{cards.Count} 張 KKS 卡";
+        var msg = $"要把{target}轉成 KK 卡嗎？\n\n"
+                  + "會直接改寫卡片檔案（作者、作品等所有位置的連結一起更新），只改卡片標記和 Parameter 版本，"
+                  + "外觀、服裝和外掛資料都不變。\n用到 KKS 才有的原版物件或模組的部位，在 KK 裡可能會顯示不出來。";
+        if (Dialog.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+
+        var errors = new List<string>();
+        foreach (var c in cards)
+        {
+            try { _lib.ConvertToKK(c); }
+            catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
+        }
+        UpdateCounts();
+        RefreshView();
+        StatusText.Text = $"已把 {cards.Count - errors.Count} 張卡轉成 KK 卡";
+        if (errors.Count > 0)
+            Dialog.Show(this, "部分卡片轉換失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();

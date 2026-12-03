@@ -708,8 +708,22 @@ public sealed class Library
     public void RenameChara(Card card, string lastName, string firstName)
     {
         var path = card.Paths[0];
-        FileUtil.WithWritable(path, () => CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim()));
+        FileUtil.WithWritable(path, () => CharaCardEditor.Write(path, lastName.Trim(), firstName.Trim()));
         card.GameName = CardReader.Read(path).Name ?? "";
+        card.RefreshFileInfo();
+    }
+
+    /// <summary>
+    /// 把 Koikatsu Sunshine 的卡轉成 KK 卡：直接改寫卡片檔案，所有硬連結會一起更新，
+    /// 匯入時間（檔案建立時間）不變。
+    /// </summary>
+    public void ConvertToKK(Card card)
+    {
+        var path = card.Paths[0];
+        FileUtil.WithWritable(path, () => CharaCardEditor.ConvertToKK(path));
+        var info = CardReader.Read(path);
+        card.GameName = info.Name ?? "";
+        card.IsSunshine = info.IsSunshine;
         card.RefreshFileInfo();
     }
 

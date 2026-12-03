@@ -90,7 +90,14 @@ public static partial class SiteUrl
         return s;
     }
 
-    /// <summary>選單上顯示用的網站名稱。</summary>
-    public static string Host(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
+    /// <summary>「前往網站」選單的文字，認得的網站直接寫名字，其他附上網域。</summary>
+    public static string OpenMenuHeader(string? url)
+    {
+        if (url == null) return "前往網站";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return $"前往網站（{url}）";
+        var host = uri.Host.ToLowerInvariant();
+        if (host == "pixiv.net" || host.EndsWith(".pixiv.net")) return "前往 pixiv";
+        if (host == "db.bepis.moe") return "前往 BepisDB";
+        return $"前往網站（{uri.Host}）";
+    }
 }

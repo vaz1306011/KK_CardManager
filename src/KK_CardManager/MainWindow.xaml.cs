@@ -321,6 +321,7 @@ public partial class MainWindow : Window
                 if (e.PropertyName == nameof(FilterNode.IsExpanded) && ReferenceEquals(_filterRoots, roots)) SaveExpanded();
             };
         FilterTree.ItemsSource = _filterRoots;
+        ApplyTreeSearch();
         UpdateCounts();
     }
 
@@ -463,6 +464,90 @@ public partial class MainWindow : Window
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshView();
+    }
+
+    /// <summary>搜尋框按 Esc 清空。</summary>
+    private void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && SearchBox.Text.Length > 0)
+        {
+            SearchBox.Text = "";
+            e.Handled = true;
+        }
+    }
+
+    #endregion
+
+    #region tag 樹搜尋
+
+    // 開始搜尋前展開的節點，清空搜尋後還原
+    private HashSet<string>? _expandedBeforeSearch;
+
+    private void TreeSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        TreeSearchHint.Visibility = TreeSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApplyTreeSearch();
+    }
+
+    /// <summary>Esc 清空；Enter 選取第一個符合的節點；↓ 移到樹上。</summary>
+    private void TreeSearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && TreeSearchBox.Text.Length > 0)
+            TreeSearchBox.Text = "";
+        else if (e.Key == Key.Enter && TreeSearchBox.Text.Trim().Length > 0)
+        {
+            var q = TreeSearchBox.Text.Trim();
+            var hit = _filterRoots.SelectMany(r => r.SelfAndDescendants()).FirstOrDefault(n => MatchesTreeSearch(n, q));
+            if (hit != null) hit.IsSelected = true;
+        }
+        else if (e.Key == Key.Down)
+        {
+            if (FilterTree.ItemContainerGenerator.ContainerFromItem(_filter) is TreeViewItem tvi) tvi.Focus();
+            else FilterTree.Focus();
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    private static bool MatchesTreeSearch(FilterNode n, string q) =>
+        n.Label.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+        || (n.Item?.Contains(q, StringComparison.CurrentCultureIgnoreCase) ?? false);
+
+    /// <summary>
+    /// 依 tag 樹搜尋框篩選節點：符合的節點、它的上層與它底下的節點都會顯示，
+    /// 上層自動展開；清空時還原原本的展開狀態。
+    /// </summary>
+    private void ApplyTreeSearch()
+    {
+        var all = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
+        var q = TreeSearchBox.Text.Trim();
+        if (q.Length == 0)
+        {
+            foreach (var n in all) n.IsVisible = true;
+            if (_expandedBeforeSearch is { } expanded)
+            {
+                _expandedBeforeSearch = null;
+                foreach (var n in all) n.IsExpanded = expanded.Contains(n.Key);
+                // 搜尋時選到的節點要看得到
+                if (_filter != null && FindNodePath(_filterRoots, _filter.Key) is { } path)
+                    foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+            }
+            return;
+        }
+
+        _expandedBeforeSearch ??= all.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
+        foreach (var r in _filterRoots) Apply(r, false);
+
+        // 回傳自己或底下是否有符合的節點
+        bool Apply(FilterNode n, bool ancestorMatched)
+        {
+            bool self = MatchesTreeSearch(n, q);
+            bool childMatched = false;
+            foreach (var c in n.Children) childMatched |= Apply(c, ancestorMatched || self);
+            n.IsVisible = self || childMatched || ancestorMatched;
+            n.IsExpanded = childMatched;
+            return self || childMatched;
+        }
     }
 
     #endregion
@@ -1060,6 +1145,12 @@ public partial class MainWindow : Window
         {
             SearchBox.Focus();
             SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            TreeSearchBox.Focus();
+            TreeSearchBox.SelectAll();
             e.Handled = true;
         }
         else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control)

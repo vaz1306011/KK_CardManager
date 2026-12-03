@@ -50,6 +50,14 @@ public sealed class FilterNode : INotifyPropertyChanged
         set { _isVisible = value; OnPropertyChanged(nameof(IsVisible)); }
     }
 
+    /// <summary>拖曳卡片經過、放開後會加進這個節點時標示出來。</summary>
+    private bool _isDropTarget;
+    public bool IsDropTarget
+    {
+        get => _isDropTarget;
+        set { _isDropTarget = value; OnPropertyChanged(nameof(IsDropTarget)); }
+    }
+
     public IEnumerable<FilterNode> SelfAndDescendants() =>
         Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
 

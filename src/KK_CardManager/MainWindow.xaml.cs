@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         var thumbSize = _settings.ThumbnailSize;
         InitializeComponent();
         CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
+        CardList.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler(CardList_MouseLeftButtonUp), true);
         Columns.Columns.CollectionChanged += Columns_CollectionChanged;
         ThumbSlider.Value = thumbSize;
         ThumbSize = _settings.ThumbnailSize = thumbSize;
@@ -747,6 +748,7 @@ public partial class MainWindow : Window
     private void Star_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: Card card }) return;
+        _pendingSelect = null; // 保留多選，不要在放開後改成只選這張
         // 點到已選取的多張卡之一時，一起切換
         var cards = CardList.SelectedItems.Contains(card) ? SelectedCards : [card];
         SetCardFavorite(cards, !card.IsFavorite);
@@ -1052,6 +1054,9 @@ public partial class MainWindow : Window
     {
         if (_lib == null || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
         var lib = _lib;
+        // 放在左側樹的節點上時加到那個節點，否則加到目前瀏覽的節點
+        var dropNode = NodeAt(e.OriginalSource);
+        SetDropNode(null);
 
         IsEnabled = false;
         StatusText.Text = "匯入中…";
@@ -1092,8 +1097,14 @@ public partial class MainWindow : Window
         UpdateCounts();
 
         // 新卡直接加到目前瀏覽的項目（或最愛卡片）裡
-        var target = _filter;
+        var target = dropNode ?? _filter;
         bool addedToTarget = target != null && newCards.Count > 0 && AddCardsToNode(target, newCards);
+        // 放在別的節點上時切過去，才看得到剛匯入的卡
+        if (addedToTarget && target != _filter && FindNodePath(_filterRoots, target!.Key) is { } targetPath)
+        {
+            foreach (var n in targetPath.Take(targetPath.Count - 1)) n.IsExpanded = true;
+            targetPath[^1].IsSelected = true;
+        }
 
         // 匯入的卡如果被目前的篩選擋住，就切回全部
         var imported = results.Select(r => r.Card).Distinct().ToList();
@@ -1133,6 +1144,127 @@ public partial class MainWindow : Window
         else
             SetCardFavorite(cards, true);
         return true;
+    }
+
+    #endregion
+
+    #region 拖曳卡片到左側樹
+
+    /// <summary>程式內拖曳卡片用的資料格式，內容是 List&lt;Card&gt;。</summary>
+    private const string CardsFormat = "KK_CardManager.Cards";
+
+    private Point? _dragStart;
+
+    /// <summary>多選時按在已選取的卡上先不改選取（才能一起拖走），放開時沒有拖曳才改成只選這張。</summary>
+    private Card? _pendingSelect;
+
+    private void CardList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = null;
+        _pendingSelect = null;
+        if ((e.OriginalSource as DependencyObject)?.FindAncestor<ListViewItem>() is not { DataContext: Card card } row) return;
+        _dragStart = e.GetPosition(CardList);
+        if (e.ClickCount == 1 && row.IsSelected && CardList.SelectedItems.Count > 1 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            _pendingSelect = card;
+            row.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void CardList_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = null;
+        if (_pendingSelect is not { } card) return;
+        _pendingSelect = null;
+        CardList.SelectedItems.Clear();
+        CardList.SelectedItem = card;
+    }
+
+    private void CardList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragStart is not { } start) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _dragStart = null;
+            return;
+        }
+        var d = e.GetPosition(CardList) - start;
+        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        _dragStart = null;
+        _pendingSelect = null;
+        var cards = SelectedCards;
+        if (_lib == null || cards.Count == 0) return;
+        // 清單按下時會抓住滑鼠做範圍選取，先放掉，拖曳中才不會一直改選取
+        Mouse.Capture(null);
+        DragDrop.DoDragDrop(CardList, new DataObject(CardsFormat, cards), DragDropEffects.Copy);
+        SetDropNode(null);
+    }
+
+    private static FilterNode? NodeAt(object source) =>
+        (source as DependencyObject)?.FindAncestor<TreeViewItem>()?.DataContext as FilterNode;
+
+    private FilterNode? _dropNode;
+    private DateTime _dropHoverSince;
+
+    /// <summary>標示拖曳經過的節點。</summary>
+    private void SetDropNode(FilterNode? node)
+    {
+        if (node == _dropNode) return;
+        if (_dropNode != null) _dropNode.IsDropTarget = false;
+        _dropNode = node;
+        _dropHoverSince = DateTime.Now;
+        if (node != null) node.IsDropTarget = true;
+    }
+
+    private void FilterTree_DragOver(object sender, DragEventArgs e)
+    {
+        bool cards = e.Data.GetDataPresent(CardsFormat);
+        bool files = _lib != null && e.Data.GetDataPresent(DataFormats.FileDrop);
+        if (!cards && !files) return;
+
+        var node = NodeAt(e.OriginalSource);
+        bool canAdd = node != null && CanAddCardsToNode(node);
+        SetDropNode(canAdd ? node : null);
+        // 停在收合的節點上一下就展開
+        if (node is { IsExpanded: false, Children.Count: > 0 } && node == _dropNode
+            && DateTime.Now - _dropHoverSince > TimeSpan.FromMilliseconds(700))
+            node.IsExpanded = true;
+        AutoScrollTree(e);
+
+        // 拖檔案進來在哪裡都能匯入；拖卡片只能放在能加卡的節點上
+        e.Effects = files || canAdd ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    /// <summary>拖到樹的上下邊緣時自動捲動。</summary>
+    private void AutoScrollTree(DragEventArgs e)
+    {
+        if (FilterTree.FindDescendant<ScrollViewer>() is not { } sv) return;
+        const double edge = 24, step = 12;
+        var y = e.GetPosition(sv).Y;
+        if (y < edge) sv.ScrollToVerticalOffset(sv.VerticalOffset - step);
+        else if (y > sv.ActualHeight - edge) sv.ScrollToVerticalOffset(sv.VerticalOffset + step);
+    }
+
+    private void FilterTree_DragLeave(object sender, DragEventArgs e)
+    {
+        // 在樹裡面從一個元素移到另一個元素也會觸發，真的離開樹才取消標示
+        var p = e.GetPosition(FilterTree);
+        if (p.X < 0 || p.Y < 0 || p.X >= FilterTree.ActualWidth || p.Y >= FilterTree.ActualHeight) SetDropNode(null);
+    }
+
+    private void FilterTree_Drop(object sender, DragEventArgs e)
+    {
+        // 從外面拖進來的檔案交給視窗的匯入處理
+        if (e.Data.GetData(CardsFormat) is not List<Card> cards) return;
+        e.Handled = true;
+        SetDropNode(null);
+        cards = cards.Where(_cards.Contains).ToList();
+        if (NodeAt(e.OriginalSource) is not { } node || !AddCardsToNode(node, cards)) return;
+        StatusText.Text = $"已把 {cards.Count} 張卡加入「{node.Label}」";
     }
 
     #endregion

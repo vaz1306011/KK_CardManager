@@ -122,7 +122,9 @@ public partial class TagPicker : UserControl
 
     private static string Display(string item) => item.Replace('\\', '/');
 
-    private static string Normalize(string item) => item.Trim().Replace('/', '\\');
+    /// <summary>跟 <see cref="Core.FileUtil.CheckItemPath"/> 一樣每一層各自去掉空白，才對得上實際的項目名稱。</summary>
+    private static string Normalize(string item) =>
+        string.Join('\\', item.Split('/', '\\').Select(p => p.Trim()).Where(p => p.Length > 0));
 
     #region 下拉面板開關
 

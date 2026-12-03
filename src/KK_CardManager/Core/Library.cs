@@ -305,6 +305,81 @@ public sealed class Library
         return leftover;
     }
 
+    /// <summary>
+    /// 項目改名（只改最後一層的名稱）：資料夾改名、更新卡片位置與 tag，
+    /// 指向它（或底下子資料夾）的最愛 junction 會重建。傳回新的項目路徑和無法重建的最愛項目。
+    /// </summary>
+    public (string NewItem, List<string> FavoriteErrors) RenameItem(CategoryConfig cat, string item, string newName)
+    {
+        newName = FileUtil.CheckItemPath(newName);
+        if (newName.Contains(Path.DirectorySeparatorChar))
+            throw new InvalidOperationException("新名稱不能含有 / 或 \\");
+        var sep = item.LastIndexOf(Path.DirectorySeparatorChar);
+        var newItem = sep < 0 ? newName : item[..(sep + 1)] + newName;
+        if (newItem == item) return (item, []);
+
+        var catDir = CategoryDir(cat);
+        var dir = Path.Combine(catDir, item);
+        var newDir = Path.Combine(catDir, newItem);
+        bool caseOnly = string.Equals(item, newItem, StringComparison.OrdinalIgnoreCase);
+        if (!caseOnly && Path.Exists(newDir))
+            throw new InvalidOperationException($"已經有「{newItem.Replace('\\', '/')}」了");
+        if (cat.Folder.Length == 0 && sep < 0 && IsReservedTopFolder(newName))
+            throw new InvalidOperationException($"「{newName}」是保留的資料夾名稱");
+
+        string Map(string i) => newItem + i[item.Length..];
+
+        // junction 存的是絕對路徑，資料夾改名後會失效，先拿掉，改完再重建
+        var favs = _favoriteItems.Keys.Where(k => k.Cat == cat.Name && IsItemOrChild(k.Item, item)).ToList();
+        foreach (var key in favs) SetItemFavorite(cat, key.Item, false);
+
+        try
+        {
+            if (caseOnly)
+            {
+                // 只改大小寫時先移到暫時名稱，避免被當成同一個路徑
+                var tmp = dir + ".rename-" + Guid.NewGuid().ToString("N")[..8];
+                Directory.Move(dir, tmp);
+                Directory.Move(tmp, newDir);
+            }
+            else
+            {
+                Directory.Move(dir, newDir);
+            }
+        }
+        catch
+        {
+            foreach (var key in favs)
+                try { SetItemFavorite(cat, key.Item, true); } catch (Exception) { }
+            throw;
+        }
+
+        foreach (var card in Cards)
+        {
+            bool changed = false;
+            for (int i = 0; i < card.Paths.Count; i++)
+            {
+                if (!IsUnder(card.Paths[i], dir)) continue;
+                card.Paths[i] = newDir + card.Paths[i][dir.Length..];
+                changed = true;
+            }
+            if (changed) RebuildTags(card);
+        }
+
+        var list = Items[cat.Name];
+        for (int i = 0; i < list.Count; i++)
+            if (IsItemOrChild(list[i], item)) list[i] = Map(list[i]);
+        list.Sort(StringComparer.CurrentCultureIgnoreCase);
+
+        var failed = new List<string>();
+        foreach (var key in favs)
+        {
+            try { SetItemFavorite(cat, Map(key.Item), true); }
+            catch (Exception ex) { failed.Add($"{Map(key.Item).Replace('\\', '/')}：{ex.Message}"); }
+        }
+        return (newItem, failed);
+    }
+
     #endregion
 
     #region 測試資料夾

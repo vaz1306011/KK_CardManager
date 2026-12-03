@@ -53,6 +53,15 @@ public partial class MainWindow : Window
         Card.NameMode = _settings.NameMode;
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
         RestoreWindowPlacement();
+        // 定期把狀態寫回設定檔，程式當掉時也不會遺失這次的狀態（沒有變化就不寫）
+        var autoSave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        autoSave.Tick += (_, _) =>
+        {
+            SaveWindowPlacement();
+            try { _settings.Save(); }
+            catch (Exception) { }
+        };
+        autoSave.Start();
     }
 
     private void RestoreWindowPlacement()

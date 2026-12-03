@@ -7,18 +7,22 @@ using KK_CardManager.Core;
 namespace KK_CardManager;
 
 /// <summary>
-/// 綜合所有分類的 tag 搜尋視窗：勾選既有項目，或輸入新名稱再選要新增到哪個分類，最後一起套用。
-/// 一張卡在同一個分類只能有一個項目，所以每個分類最多勾一個。結果放在 <see cref="Result"/>。
+/// 編輯 tag 視窗：上方列出選取卡片目前的 tag，可以拿掉；下方綜合所有分類搜尋，勾選既有項目，
+/// 或輸入新名稱再選要新增到哪個分類，最後一起套用。
+/// 一張卡在同一個分類只能有一個項目，所以每個分類最多一個。要變更的部分放在 <see cref="Result"/>。
 /// </summary>
 public partial class TagSearchWindow : Window
 {
-    public sealed class Entry(CategoryConfig config, string value, bool favorite, bool isNew = false) : INotifyPropertyChanged
+    /// <param name="isMixed">選取的卡在這個分類的項目不一樣，代表「維持原狀」。</param>
+    public sealed class Entry(CategoryConfig config, string value, bool favorite, bool isNew = false, bool isMixed = false)
+        : INotifyPropertyChanged
     {
         public CategoryConfig Config { get; } = config;
         public string Value { get; } = value;
         public bool Favorite { get; } = favorite;
+        public bool IsMixed { get; } = isMixed;
         public string Category => Config.Name;
-        public string Name => Value.Replace('\\', '/') + (isNew ? "（新增）" : "");
+        public string Name => IsMixed ? "（多個）" : Value.Replace('\\', '/') + (isNew ? "（新增）" : "");
         public string Display => (Favorite ? "★ " : "") + Name;
 
         private bool _isChecked;
@@ -39,10 +43,13 @@ public partial class TagSearchWindow : Window
     private readonly IReadOnlyList<CategoryConfig> _categories;
     private readonly List<Entry> _items;
 
-    /// <summary>要套用的分類與項目，每個分類最多一個。</summary>
-    public IReadOnlyList<(CategoryConfig Category, string Item)> Result { get; private set; } = [];
+    /// <summary>開啟時各分類已有的 tag（多張卡不同時是 IsMixed 的項目）。</summary>
+    private readonly Dictionary<CategoryConfig, Entry> _initial = [];
 
-    public TagSearchWindow(Library lib)
+    /// <summary>要變更的分類與項目，null 代表清除。</summary>
+    public IReadOnlyList<(CategoryConfig Category, string? Item)> Result { get; private set; } = [];
+
+    public TagSearchWindow(Library lib, IReadOnlyList<Card> cards)
     {
         InitializeComponent();
         _categories = lib.Categories;
@@ -51,9 +58,33 @@ public partial class TagSearchWindow : Window
             .SelectMany(c => lib.Items[c.Name].Select(i => new Entry(c, i, lib.IsFavoriteItem(c.Name, i))))
             .OrderByDescending(e => e.Favorite)
             .ToList();
+        LoadCurrentTags(cards);
         ApplyFilter();
         UpdateChecked();
         Loaded += (_, _) => FilterBox.Focus();
+    }
+
+    /// <summary>把選取卡片目前的 tag 預先勾選：每張卡都同一個項目就勾它，不一樣就顯示「（多個）」。</summary>
+    private void LoadCurrentTags(IReadOnlyList<Card> cards)
+    {
+        foreach (var cat in _categories)
+        {
+            var tags = cards.Select(c => c.TagsOf(cat.Name)).ToList();
+            if (tags.All(t => t.Count == 0)) continue;
+
+            Entry entry;
+            if (tags.All(t => t.Count == 1) && tags.Select(t => t[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
+            {
+                var value = tags[0][0];
+                entry = _items.FirstOrDefault(i => i.Config == cat && string.Equals(i.Value, value, StringComparison.OrdinalIgnoreCase))
+                        ?? new Entry(cat, value, false);
+                if (!_items.Contains(entry)) _items.Add(entry);
+            }
+            else entry = new Entry(cat, "", false, isMixed: true);
+
+            entry.IsChecked = true;
+            _initial[cat] = entry;
+        }
     }
 
     private string FilterText => FilterBox.Text.Trim();
@@ -78,20 +109,22 @@ public partial class TagSearchWindow : Window
     {
         bool check = !entry.IsChecked;
         if (check)
-            foreach (var other in _items.Where(i => i.IsChecked && i.Config == entry.Config))
+            foreach (var other in AllEntries.Where(i => i.IsChecked && i.Config == entry.Config))
                 other.IsChecked = false;
         entry.IsChecked = check;
         UpdateChecked();
     }
 
+    /// <summary>清單裡的項目加上「（多個）」。</summary>
+    private IEnumerable<Entry> AllEntries => _items.Concat(_initial.Values.Where(i => i.IsMixed));
+
     private List<Entry> Checked => _categories
-        .SelectMany(c => _items.Where(i => i.IsChecked && i.Config == c))
+        .SelectMany(c => AllEntries.Where(i => i.IsChecked && i.Config == c))
         .ToList();
 
     private void UpdateChecked()
     {
         var list = Checked;
-        OkButton.IsEnabled = list.Count > 0;
         CheckedBar.ItemsSource = list;
         CheckedHint.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -127,11 +160,19 @@ public partial class TagSearchWindow : Window
         FilterBox.Focus();
     }
 
+    /// <summary>跟開啟時比較，只把有變的分類放進結果。</summary>
     private void Apply()
     {
-        var list = Checked;
-        if (list.Count == 0) return;
-        Result = list.Select(i => (i.Config, i.Value)).ToList();
+        var result = new List<(CategoryConfig, string?)>();
+        foreach (var cat in _categories)
+        {
+            var now = AllEntries.FirstOrDefault(i => i.IsChecked && i.Config == cat);
+            var before = _initial.GetValueOrDefault(cat);
+            if (now == before) continue;
+            if (now == null) result.Add((cat, null));
+            else if (!now.IsMixed) result.Add((cat, now.Value));
+        }
+        Result = result;
         DialogResult = true;
     }
 

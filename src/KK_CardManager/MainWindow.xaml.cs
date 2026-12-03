@@ -558,8 +558,11 @@ public partial class MainWindow : Window
     /// <summary>有安裝 Directory Opus 並設為預設資料夾開啟方式時，回傳 dopusrt.exe 路徑。</summary>
     private static string? FindDopusRt()
     {
-        var verb = Registry.ClassesRoot.OpenSubKey(@"Directory\shell")?.GetValue(null) as string;
-        if (verb == null || !verb.Contains("dopus", StringComparison.OrdinalIgnoreCase)) return null;
+        // Opus 取代檔案總管時會把 Folder（部分設定是 Directory）的預設動作改成 openindopus
+        bool isDefault = new[] { @"Folder\shell", @"Directory\shell" }.Any(k =>
+            Registry.ClassesRoot.OpenSubKey(k)?.GetValue(null) is string verb
+            && verb.Contains("dopus", StringComparison.OrdinalIgnoreCase));
+        if (!isDefault) return null;
         var dopus = Registry.LocalMachine
             .OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\dopus.exe")?.GetValue(null) as string;
         if (string.IsNullOrEmpty(dopus)) return null;

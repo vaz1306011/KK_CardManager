@@ -761,9 +761,8 @@ public partial class MainWindow : Window
         CardFavMenu.IsEnabled = _lib?.FavoriteDir != null && sel.Count > 0;
         CardFavMenu.Header = sel.Count > 0 && sel.All(c => c.IsFavorite) ? "移除最愛" : "加入最愛";
 
-        var test = _lib?.Section.InboxFolder ?? SectionConfig.DefaultInboxFolder;
         CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
-        CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
+        CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? "移出新的卡片" : "新增到新的卡片";
         CardTagMenu.IsEnabled = _lib != null && sel.Count > 0 && _lib.Categories.Count > 0;
         CardRenameFileMenu.IsEnabled = _lib != null && sel.Count == 1;
         CardRenameCharaMenu.IsEnabled = _lib != null && sel.Count == 1 && sel[0].GameName != null;

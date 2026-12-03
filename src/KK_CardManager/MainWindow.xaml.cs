@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -451,11 +452,7 @@ public partial class MainWindow : Window
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
         var dir = Path.Combine(_lib.CategoryDir(cat), item);
         if (!Directory.Exists(dir)) return;
-        var dopusrt = FindDopusRt();
-        if (dopusrt != null)
-            Process.Start(dopusrt, $"/cmd Go \"{dir}\"");
-        else
-            Process.Start("explorer.exe", $"\"{dir}\"");
+        OpenInFileManager(dir, select: false);
     }
 
     #endregion
@@ -547,12 +544,61 @@ public partial class MainWindow : Window
     private static void OpenLocation(Card? card)
     {
         var path = card?.Paths.FirstOrDefault();
-        if (path == null) return;
+        if (path != null) OpenInFileManager(path, select: true);
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindow(string? className, string? windowName);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint hWnd, int nCmdShow);
+
+    private const int SW_RESTORE = 9;
+
+    /// <summary>用預設檔案管理器開啟資料夾；select 為 true 時開啟檔案所在資料夾並選取該檔案。</summary>
+    private static void OpenInFileManager(string path, bool select)
+    {
         var dopusrt = FindDopusRt();
-        if (dopusrt != null)
-            Process.Start(dopusrt, $"/cmd Go \"{path}\"");
-        else
-            Process.Start("explorer.exe", $"/select,\"{path}\"");
+        if (dopusrt == null)
+        {
+            Process.Start("explorer.exe", select ? $"/select,\"{path}\"" : $"\"{path}\"");
+            return;
+        }
+        var rt = Process.Start(dopusrt, $"/cmd Go \"{path}\"");
+        if (rt != null) _ = BringOpusToFrontAsync(rt);
+    }
+
+    /// <summary>
+    /// Opus 用現有視窗開啟時不會自己跳到前面，而背景的 dopus.exe 也拿不到前景權，
+    /// 所以等它切換完資料夾後，由目前在前景的本程式把 Opus 視窗拉上來。
+    /// </summary>
+    private static async Task BringOpusToFrontAsync(Process rt)
+    {
+        using (rt)
+        using (var cts = new CancellationTokenSource(2000))
+        {
+            try { await rt.WaitForExitAsync(cts.Token); } catch (OperationCanceledException) { }
+        }
+        nint hwnd = 0;
+        // 沒有開著的 Opus 視窗時會新開一個，等它出現
+        for (int i = 0; i < 30 && hwnd == 0; i++)
+        {
+            hwnd = FindWindow("dopus.lister", null);
+            if (hwnd == 0) await Task.Delay(100);
+        }
+        if (hwnd == 0) return;
+        await Task.Delay(100);
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
     }
 
     /// <summary>有安裝 Directory Opus 並設為預設資料夾開啟方式時，回傳 dopusrt.exe 路徑。</summary>

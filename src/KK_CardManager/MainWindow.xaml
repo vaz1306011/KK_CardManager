@@ -177,6 +177,7 @@
                                     <GridView.ColumnHeaderContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="調整所有欄位至最適大小" Click="AutoFitColumns_Click" />
+                                            <MenuItem Header="編輯欄位…" Click="EditColumns_Click" />
                                         </ContextMenu>
                                     </GridView.ColumnHeaderContextMenu>
                                 </GridView>

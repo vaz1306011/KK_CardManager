@@ -173,7 +173,7 @@ public partial class MainWindow : Window
         // 先建欄位，才知道上次排序的欄位（最愛、tag 類別）這個區塊還有沒有
         (_sortKey, _sortDesc) = (Section.SortKey, Section.SortDesc);
         BuildColumns();
-        if (!Columns.Columns.Any(c => c.Header is GridViewColumnHeader { Tag: string k } && k == _sortKey))
+        if (!_allColumns.Any(c => c.Header is GridViewColumnHeader { Tag: string k } && k == _sortKey))
         {
             (_sortKey, _sortDesc) = ("imported", true);
             UpdateHeaders();
@@ -193,11 +193,71 @@ public partial class MainWindow : Window
     private string? ColumnKey(GridViewColumn c) =>
         c == _thumbColumn ? "thumb" : (c.Header as GridViewColumnHeader)?.Tag as string;
 
-    /// <summary>使用者拖曳調整欄位順序時記下來。</summary>
+    /// <summary>這個區塊所有的欄位（包含隱藏的），依預設順序。</summary>
+    private List<GridViewColumn> _allColumns = [];
+
+    /// <summary>使用者拖曳調整欄位順序時記下來；隱藏的欄位留在原本的位置（接在它原本前一個欄位後面）。</summary>
     private void Columns_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         if (_buildingColumns || e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Move) return;
-        Section.ColumnOrder = Columns.Columns.Select(ColumnKey).OfType<string>().ToList();
+        var order = Columns.Columns.Select(ColumnKey).OfType<string>().ToList();
+        var old = FullColumnOrder().Select(c => ColumnKey(c)!).ToList();
+        for (int i = 0; i < old.Count; i++)
+        {
+            if (order.Contains(old[i])) continue;
+            // 往前找原本排在它前面、現在還在清單裡的欄位，插在它後面；都沒有就放最前面
+            int at = 0;
+            for (int j = i - 1; j >= 0; j--)
+            {
+                if (order.IndexOf(old[j]) is var p and >= 0)
+                {
+                    at = p + 1;
+                    break;
+                }
+            }
+            order.Insert(at, old[i]);
+        }
+        Section.ColumnOrder = order;
+    }
+
+    /// <summary>所有欄位（包含隱藏的）依記下的順序排列；沒記到的欄位維持預設的相對順序接在後面。</summary>
+    private List<GridViewColumn> FullColumnOrder()
+    {
+        var order = Section.ColumnOrder;
+        return _allColumns
+            .Select((c, i) => (c, i))
+            .OrderBy(x => order.IndexOf(ColumnKey(x.c) ?? "") is var p and >= 0 ? p : order.Count + x.i)
+            .Select(x => x.c)
+            .ToList();
+    }
+
+    private static string ColumnLabel(GridViewColumn c, string key) => key switch
+    {
+        "thumb" => "縮圖",
+        "fav" => "最愛",
+        _ => ((c.Header as GridViewColumnHeader)?.Content as string ?? key).TrimEnd(' ', '▲', '▼'),
+    };
+
+    /// <summary>欄位標題右鍵「編輯欄位…」：勾選要顯示的欄位。</summary>
+    private void EditColumns_Click(object sender, RoutedEventArgs e)
+    {
+        if (_allColumns.Count == 0) return;
+        // 依目前畫面上的順序列出，隱藏的欄位排在它原本的位置
+        var cols = FullColumnOrder().Select(c => (c, key: ColumnKey(c)!)).ToList();
+        var hidden = Section.HiddenColumns;
+        var result = Dialog.Checklist(this, "勾選要顯示的欄位：", Title,
+            cols.Select(x => (ColumnLabel(x.c, x.key), !hidden.Contains(x.key))).ToList());
+        if (result == null) return;
+        if (!result.Any(v => v))
+        {
+            Dialog.Show(this, "至少要顯示一個欄位。", Title);
+            return;
+        }
+        // 只改這個區塊有的欄位，其他區塊才有的（例如別的區塊的類別）保留原本的設定
+        var keys = cols.Select(x => x.key).ToHashSet();
+        Section.HiddenColumns = hidden.Where(k => !keys.Contains(k))
+            .Concat(cols.Where((_, i) => !result[i]).Select(x => x.key)).ToList();
+        BuildColumns();
     }
 
     private void BuildColumns()
@@ -207,6 +267,9 @@ public partial class MainWindow : Window
         {
             Columns.Columns.Clear();
             AddColumns();
+            _allColumns = Columns.Columns.ToList();
+            foreach (var col in _allColumns.Where(c => Section.HiddenColumns.Contains(ColumnKey(c) ?? "")))
+                Columns.Columns.Remove(col);
             // 套用上次的寬度，並在使用者拉動時記下來（縮圖欄跟著縮圖大小，不記）
             var widths = Section.ColumnWidths;
             foreach (var col in Columns.Columns.Where(c => c != _thumbColumn))

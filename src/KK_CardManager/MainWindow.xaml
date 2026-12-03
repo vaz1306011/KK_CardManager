@@ -125,7 +125,12 @@
                         </TreeView.ItemContainerStyle>
                         <TreeView.ItemTemplate>
                             <HierarchicalDataTemplate DataType="{x:Type local:FilterNode}" ItemsSource="{Binding Children}">
-                                <Grid>
+                                <!-- 每個節點都往右挪一點，展開箭頭和名稱中間才放得下星星 -->
+                                <Grid Margin="6,0,0,0">
+                                    <!-- 星星用負邊距掛在名稱左邊（展開箭頭和名稱中間的空白），名稱才會跟沒有星星的節點對齊 -->
+                                    <TextBlock Text="★" FontSize="15" Margin="-17,0,0,0" VerticalAlignment="Center"
+                                               HorizontalAlignment="Left" Foreground="#FFC83D" IsHitTestVisible="False"
+                                               Visibility="{Binding IsStarred, Converter={StaticResource BoolToVis}}" />
                                     <TextBlock Text="{Binding Display}">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">

@@ -31,6 +31,14 @@ public sealed class FilterNode : INotifyPropertyChanged
 
     public string Display => $"{Label}  ({Count})";
 
+    /// <summary>名稱前面掛一顆星（最愛卡片、最愛項目、被加入最愛的項目），畫在文字左邊不佔位置，名稱才會跟其他節點對齊。</summary>
+    private bool _isStarred;
+    public bool IsStarred
+    {
+        get => _isStarred;
+        set { if (_isStarred != value) { _isStarred = value; OnPropertyChanged(nameof(IsStarred)); } }
+    }
+
     private bool _isSelected;
     public bool IsSelected
     {
@@ -78,8 +86,8 @@ public sealed class FilterNode : INotifyPropertyChanged
         roots.Add(new() { Key = "test", Label = "新的卡片", Match = c => c.InTest });
         if (lib.FavoriteDir != null)
         {
-            roots.Add(new() { Key = "fav", Label = "★ 最愛卡片", Match = c => c.IsFavorite });
-            var favItems = new FilterNode { Key = "favitem", Label = "★ 最愛項目", Match = lib.HasFavoriteItem };
+            roots.Add(new() { Key = "fav", Label = "最愛卡片", Match = c => c.IsFavorite, IsStarred = true });
+            var favItems = new FilterNode { Key = "favitem", Label = "最愛項目", Match = lib.HasFavoriteItem, IsStarred = true };
             foreach (var n in FavoriteItemNodes(lib)) favItems.Children.Add(n);
             roots.Add(favItems);
             roots.Add(new() { Key = "sep:fav", Label = "", Match = _ => false, IsSeparator = true });
@@ -96,7 +104,7 @@ public sealed class FilterNode : INotifyPropertyChanged
             var byPath = new Dictionary<string, FilterNode>(StringComparer.OrdinalIgnoreCase);
             foreach (var it in lib.Items[name])
             {
-                var node = ItemNode(cat, it);
+                var node = ItemNode(lib, cat, it);
                 byPath[it] = node;
                 var sep = it.LastIndexOf('\\');
                 var parent = sep < 0 ? null : byPath.GetValueOrDefault(it[..sep]);
@@ -107,7 +115,7 @@ public sealed class FilterNode : INotifyPropertyChanged
         return roots;
     }
 
-    /// <summary>「★ 最愛項目」底下的每個最愛項目（例如最愛作者），點了只看那一個。</summary>
+    /// <summary>「最愛項目」底下的每個最愛項目（例如最愛作者），點了只看那一個。</summary>
     private static List<FilterNode> FavoriteItemNodes(Library lib)
     {
         var favs = lib.Categories
@@ -133,12 +141,15 @@ public sealed class FilterNode : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 最愛項目有變時只更新「★ 最愛項目」底下的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）。
-    /// 已經在的節點保留原本的物件，傳回新加入的節點；找不到「★ 最愛項目」時傳回 null。
+    /// 最愛項目有變時只更新「最愛項目」底下的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）。
+    /// 已經在的節點保留原本的物件，傳回新加入的節點；找不到「最愛項目」時傳回 null。
     /// </summary>
     public static List<FilterNode>? UpdateFavoriteItems(List<FilterNode> roots, Library lib)
     {
         if (roots.FirstOrDefault(r => r.Key == "favitem") is not { } favItems) return null;
+        // 類別底下的項目節點跟著更新前面的星星
+        foreach (var n in roots.Where(r => r.Key.StartsWith("cat:")).SelectMany(r => r.SelfAndDescendants()))
+            if (n.Category != null && n.Item != null) n.IsStarred = lib.IsFavoriteItem(n.Category.Name, n.Item);
         var fresh = FavoriteItemNodes(lib);
         var keep = favItems.Children.ToDictionary(n => n.Key, StringComparer.OrdinalIgnoreCase);
         var added = new List<FilterNode>();
@@ -163,7 +174,7 @@ public sealed class FilterNode : INotifyPropertyChanged
         return added;
     }
 
-    private static FilterNode ItemNode(CategoryConfig cat, string it)
+    private static FilterNode ItemNode(Library lib, CategoryConfig cat, string it)
     {
         var name = cat.Name;
         var prefix = it + "\\";
@@ -174,6 +185,7 @@ public sealed class FilterNode : INotifyPropertyChanged
             Label = sep < 0 ? it : it[(sep + 1)..],
             Category = cat,
             Item = it,
+            IsStarred = lib.IsFavoriteItem(name, it),
             Match = c => c.TagsOf(name).Any(t =>
                 t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
         };
@@ -193,7 +205,7 @@ public sealed class FilterNode : INotifyPropertyChanged
         foreach (var it in lib.Items[cat.Name])
         {
             if (byPath.ContainsKey(it)) continue;
-            var node = ItemNode(cat, it);
+            var node = ItemNode(lib, cat, it);
             byPath[it] = node;
             var sep = it.LastIndexOf('\\');
             var parent = sep < 0 ? catNode : byPath.GetValueOrDefault(it[..sep]) ?? catNode;

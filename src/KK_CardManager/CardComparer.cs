@@ -4,7 +4,7 @@ using KK_CardManager.Core;
 
 namespace KK_CardManager;
 
-/// <summary>清單排序：名稱用檔案總管的自然排序，tag 欄位空白的排最後。</summary>
+/// <summary>清單排序：名稱用檔案總管的自然排序，tag 欄位空白的當作最小（升冪在最前面、降冪在最後面）。</summary>
 public sealed partial class CardComparer(string key, bool descending) : IComparer
 {
     [LibraryImport("shlwapi.dll", StringMarshalling = StringMarshalling.Utf16)]
@@ -17,11 +17,8 @@ public sealed partial class CardComparer(string key, bool descending) : ICompare
         if (key.StartsWith("cat:"))
         {
             var cat = key[4..];
-            string ta = a[cat], tb = b[cat];
-            // 空白一律排在最後，不受升降冪影響
-            if (ta.Length == 0 || tb.Length == 0)
-                return ta.Length == tb.Length ? StrCmpLogicalW(a.FileName, b.FileName) : ta.Length == 0 ? 1 : -1;
-            r = StrCmpLogicalW(ta, tb);
+            // 空字串本來就比任何字串小，空白的會排在升冪最前面
+            r = StrCmpLogicalW(a[cat], b[cat]);
         }
         else
         {

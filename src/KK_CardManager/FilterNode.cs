@@ -71,7 +71,6 @@ public sealed class FilterNode : INotifyPropertyChanged
         var roots = new List<FilterNode>
         {
             new() { Key = "all", Label = "全部", Match = _ => true },
-            new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag },
         };
         roots.Add(new() { Key = "test", Label = "新的卡片", Match = c => c.InTest });
         if (lib.FavoriteDir != null)
@@ -100,6 +99,8 @@ public sealed class FilterNode : INotifyPropertyChanged
             }
             roots.Add(favItems);
         }
+
+        roots.Add(new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag });
 
         foreach (var cat in lib.Categories)
         {

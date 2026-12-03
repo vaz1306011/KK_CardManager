@@ -553,7 +553,7 @@ public partial class MainWindow : Window
     private const string FindMenuTag = "find";
 
     /// <summary>
-    /// 在右鍵選單最上面加入「尋找相同作者 / 作品…」，依類別產生。
+    /// 在右鍵選單「新增 tag…」下面加入「尋找相同作者 / 作品…」，依類別產生。
     /// 設定可選擇全部放在第一層，或合併成一個「尋找相同」二級選單。
     /// </summary>
     private void BuildFindMenu(ContextMenu menu, Card? card)
@@ -597,10 +597,12 @@ public partial class MainWindow : Window
         }
         items.Add(new Separator());
 
+        // 放在「新增 tag…」後面
+        int start = menu.Items.IndexOf(CardTagMenu) + 1;
         for (int i = 0; i < items.Count; i++)
         {
             items[i].Tag = FindMenuTag;
-            menu.Items.Insert(i, items[i]);
+            menu.Items.Insert(start + i, items[i]);
         }
     }
 

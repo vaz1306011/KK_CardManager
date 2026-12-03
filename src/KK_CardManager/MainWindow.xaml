@@ -117,9 +117,9 @@
                     </ListView.View>
                     <ListView.ContextMenu>
                         <ContextMenu Opened="CardMenu_Opened">
+                            <MenuItem x:Name="CardTagMenu" Header="新增 tag…" Click="CardTag_Click" />
                             <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
                             <MenuItem x:Name="CardTestMenu" Click="CardTest_Click" InputGestureText="Ctrl+T" />
-                            <MenuItem x:Name="CardTagMenu" Header="新增 tag…" Click="CardTag_Click" />
                             <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
                             <Separator />
                             <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />

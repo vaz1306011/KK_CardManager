@@ -9,12 +9,12 @@ namespace KK_CardManager;
 /// </summary>
 public sealed class Dialog : Window
 {
-    private MessageBoxResult _result;
+    /// <summary>按下的按鈕索引；直接關閉視窗時是 -1。</summary>
+    private int _clicked = -1;
 
-    private Dialog(string message, string title, MessageBoxButton buttons, MessageBoxImage image, MessageBoxResult cancelResult)
+    private Dialog(string message, string title, IEnumerable<(string Label, bool IsDefault, bool IsCancel)> buttons, MessageBoxImage image)
     {
         Title = title;
-        _result = cancelResult;
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -53,8 +53,10 @@ public sealed class Dialog : Window
 
         // 按鈕列（和內容區用不同底色區隔，類似 Windows 11 的對話框）
         var buttonPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var (label, result, isDefault, isCancel) in ButtonsFor(buttons))
+        int index = 0;
+        foreach (var (label, isDefault, isCancel) in buttons)
         {
+            int i = index++;
             var b = new Button
             {
                 Content = label,
@@ -66,7 +68,7 @@ public sealed class Dialog : Window
             if (isDefault && TryFindResource("AccentButtonStyle") is Style accent) b.Style = accent;
             b.Click += (_, _) =>
             {
-                _result = result;
+                _clicked = i;
                 DialogResult = true;
             };
             buttonPanel.Children.Add(b);
@@ -111,8 +113,18 @@ public sealed class Dialog : Window
             MessageBoxButton.YesNo => MessageBoxResult.No,
             _ => MessageBoxResult.OK,
         };
-        var dlg = new Dialog(message, title, buttons, image, cancel) { Owner = owner };
+        var list = ButtonsFor(buttons).ToList();
+        var dlg = new Dialog(message, title, list.Select(b => (b.Item1, b.Item3, b.Item4)), image) { Owner = owner };
         dlg.ShowDialog();
-        return dlg._result;
+        return dlg._clicked >= 0 ? list[dlg._clicked].Item2 : cancel;
+    }
+
+    /// <summary>每個選項一個按鈕，外加「取消」；傳回選到的索引，取消時是 -1。</summary>
+    public static int Choose(Window owner, string message, string title, IReadOnlyList<string> options)
+    {
+        var buttons = options.Select(o => (o, false, false)).Append(("取消", false, true));
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question) { Owner = owner };
+        dlg.ShowDialog();
+        return dlg._clicked < options.Count ? dlg._clicked : -1;
     }
 }

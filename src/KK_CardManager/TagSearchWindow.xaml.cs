@@ -158,6 +158,12 @@ public partial class TagSearchWindow : Window
                 else if (AddButton.Visibility == Visibility.Visible) AddNew();
                 e.Handled = true;
                 break;
+            case Key.Tab when FilterText.Length > 0 && Keyboard.Modifiers == ModifierKeys.None:
+                // 有搜尋文字時 Tab 跟 Enter 一樣加到上面；空白時維持一般的 Tab 切換焦點
+                if (List.SelectedItem is Entry) CheckHighlighted();
+                else if (AddButton.Visibility == Visibility.Visible) AddNew();
+                e.Handled = true;
+                break;
         }
     }
 

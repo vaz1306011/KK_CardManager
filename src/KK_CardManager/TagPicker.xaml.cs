@@ -9,8 +9,11 @@ namespace KK_CardManager;
 /// <summary>某一個 tag 類別的下拉選單：可搜尋、選擇項目、新增項目、清除。</summary>
 public partial class TagPicker : UserControl
 {
-    private sealed record Entry(string Value, string Text, bool Favorite)
+    /// <param name="Value">項目名稱；null 是第一個「（無）」，代表清除這一類的 tag。</param>
+    private sealed record Entry(string? Value, string Text, bool Favorite)
     {
+        public static readonly Entry None = new(null, "（無）", false);
+
         public override string ToString() => Favorite ? "★ " + Text : Text;
     }
 
@@ -115,11 +118,12 @@ public partial class TagPicker : UserControl
     private void ApplyFilter()
     {
         var f = FilterBox.Text.Trim();
-        var shown = _items
-            .Where(i => f.Length == 0 || i.Text.Contains(f, StringComparison.CurrentCultureIgnoreCase))
+        // 沒有搜尋時第一個放「（無）」，但預設反白下一個，避免直接按 Enter 就清掉 tag
+        var shown = (f.Length == 0 ? [Entry.None] : Enumerable.Empty<Entry>())
+            .Concat(_items.Where(i => f.Length == 0 || i.Text.Contains(f, StringComparison.CurrentCultureIgnoreCase)))
             .ToList();
         List.ItemsSource = shown;
-        if (shown.Count > 0) List.SelectedIndex = 0;
+        if (shown.Count > 0) List.SelectedIndex = shown[0] == Entry.None && shown.Count > 1 ? 1 : 0;
 
         bool exact = shown.Any(i => string.Equals(i.Text, f.Replace('\\', '/'), StringComparison.CurrentCultureIgnoreCase));
         AddButton.Visibility = f.Length > 0 && !exact ? Visibility.Visible : Visibility.Collapsed;
@@ -174,6 +178,4 @@ public partial class TagPicker : UserControl
     }
 
     private void AddButton_Click(object sender, RoutedEventArgs e) => Choose(FilterBox.Text.Trim());
-
-    private void ClearButton_Click(object sender, RoutedEventArgs e) => Choose(null);
 }

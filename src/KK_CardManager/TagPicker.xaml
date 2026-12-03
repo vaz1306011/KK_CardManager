@@ -17,10 +17,8 @@
             <DockPanel>
                 <TextBox x:Name="FilterBox" DockPanel.Dock="Top" Margin="0,0,0,6"
                          TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown" />
-                <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
-                    <Button x:Name="AddButton" HorizontalAlignment="Stretch" Margin="0,0,0,4" Click="AddButton_Click" />
-                    <Button Content="清除這一類的 tag" HorizontalAlignment="Stretch" Click="ClearButton_Click" />
-                </StackPanel>
+                <Button x:Name="AddButton" DockPanel.Dock="Bottom" HorizontalAlignment="Stretch" Margin="0,6,0,0"
+                        Click="AddButton_Click" />
                 <ListBox x:Name="List" MaxHeight="380" MouseLeftButtonUp="List_MouseLeftButtonUp"
                          KeyDown="List_KeyDown" />
             </DockPanel>

@@ -87,6 +87,7 @@
                     <TreeView x:Name="FilterTree" SelectedItemChanged="FilterTree_SelectedItemChanged"
                               PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
                               DragOver="FilterTree_DragOver" DragLeave="FilterTree_DragLeave" Drop="FilterTree_Drop"
+                              PreviewMouseLeftButtonDown="FilterTree_PreviewMouseLeftButtonDown"
                               PreviewMouseWheel="Wheel_PreviewMouseWheel">
                         <TreeView.ContextMenu>
                             <ContextMenu Opened="TreeMenu_Opened">
@@ -104,6 +105,8 @@
                                 <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                                 <Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolToVis}}" />
+                                <!-- 要在節點上攔，事件往上傳到樹裡的 ScrollViewer 就已經被處理掉了 -->
+                                <EventSetter Event="RequestBringIntoView" Handler="FilterTree_RequestBringIntoView" />
                             </Style>
                         </TreeView.ItemContainerStyle>
                         <TreeView.ItemTemplate>

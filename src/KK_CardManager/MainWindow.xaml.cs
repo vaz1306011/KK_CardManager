@@ -451,6 +451,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _treeFirstClick;
+
+    /// <summary>
+    /// 樹還沒有焦點時第一次點擊，WPF 會把焦點交給目前選取的節點並捲到它那裡，
+    /// 例如剛開啟時點別的節點的展開箭頭，畫面卻跳到上次選取的節點；這次點擊不讓它捲動。
+    /// </summary>
+    private void FilterTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (FilterTree.IsKeyboardFocusWithin) return;
+        _treeFirstClick = true;
+        Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void FilterTree_RequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        if (_treeFirstClick) e.Handled = true;
+    }
+
     // 左側節點的瀏覽歷史（存 key，重建樹後節點物件會換掉）；切換區塊時清空
     private readonly Stack<string> _backHistory = new();
     private readonly Stack<string> _forwardHistory = new();

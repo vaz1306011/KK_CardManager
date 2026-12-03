@@ -1,0 +1,105 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows.Media.Imaging;
+
+namespace KK_CardManager.Core;
+
+public sealed class Card : INotifyPropertyChanged
+{
+    private static readonly SemaphoreSlim ThumbLimiter = new(4);
+
+    public FileKey Key { get; }
+
+    /// <summary>這張卡的所有硬連結位置。</summary>
+    public List<string> Paths { get; } = [];
+
+    public string FileName { get; }
+    public long Size { get; }
+    public string SizeText => FileUtil.FormatSize(Size);
+    public DateTime Modified { get; }
+
+    /// <summary>匯入時間：檔案建立時間（所有硬連結共用）。</summary>
+    public DateTime Imported { get; }
+
+    private Dictionary<string, List<string>> _tags = [];
+
+    public Card(FileKey key, string path)
+    {
+        Key = key;
+        var fi = new FileInfo(path);
+        FileName = fi.Name;
+        Size = fi.Length;
+        Modified = fi.LastWriteTime;
+        Imported = fi.CreationTime;
+    }
+
+    public IReadOnlyList<string> TagsOf(string category) =>
+        _tags.TryGetValue(category, out var l) ? l : [];
+
+    public bool HasAnyTag => _tags.Values.Any(l => l.Count > 0);
+
+    /// <summary>給清單欄位綁定用：Path="[作者]"。</summary>
+    public string this[string category] =>
+        string.Join("、", TagsOf(category).Select(t => t.Replace('\\', '/')));
+
+    internal void SetTags(Dictionary<string, List<string>> tags)
+    {
+        _tags = tags;
+        OnPropertyChanged("Item[]");
+        OnPropertyChanged(nameof(HasAnyTag));
+    }
+
+    private BitmapImage? _thumbnail;
+    private bool _thumbRequested;
+
+    /// <summary>第一次被畫面用到時才在背景讀縮圖。</summary>
+    public BitmapImage? Thumbnail
+    {
+        get
+        {
+            if (!_thumbRequested)
+            {
+                _thumbRequested = true;
+                _ = LoadThumbnailAsync();
+            }
+            return _thumbnail;
+        }
+    }
+
+    private async Task LoadThumbnailAsync()
+    {
+        var path = Paths.FirstOrDefault();
+        if (path == null) return;
+        await ThumbLimiter.WaitAsync();
+        try
+        {
+            _thumbnail = await Task.Run(() =>
+            {
+                try
+                {
+                    using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = fs;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+            });
+        }
+        finally
+        {
+            ThumbLimiter.Release();
+        }
+        OnPropertyChanged(nameof(Thumbnail));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}

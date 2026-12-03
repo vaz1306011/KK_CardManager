@@ -52,6 +52,7 @@ public partial class TagSearchWindow : Window
     public TagSearchWindow(Library lib, IReadOnlyList<Card> cards)
     {
         InitializeComponent();
+        DialogWindow.HideMinimizeButton(this);
         _categories = lib.Categories;
         // 最愛項目排最前面，其餘依分類順序
         _items = lib.Categories

@@ -47,6 +47,9 @@ public sealed class SectionConfig
     /// <summary>清單欄位的排列順序（欄位 key）；沒記到的欄位接在後面。</summary>
     public List<string> ColumnOrder { get; set; } = [];
 
+    /// <summary>清單欄位寬度（欄位 key → 寬度）；沒記到的用預設寬度。</summary>
+    public Dictionary<string, double> ColumnWidths { get; set; } = [];
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string EffectiveFavoriteFolder =>
         FavoriteFolder ?? (Key is "female" or "male" ? @"作者\#Fevorite" : "");

@@ -159,6 +159,18 @@ public partial class MainWindow : Window
         {
             Columns.Columns.Clear();
             AddColumns();
+            // 套用上次的寬度，並在使用者拉動時記下來（縮圖欄跟著縮圖大小，不記）
+            var widths = Section.ColumnWidths;
+            foreach (var col in Columns.Columns.Where(c => c != _thumbColumn))
+            {
+                if (ColumnKey(col) is not { } key) continue;
+                if (widths.TryGetValue(key, out var w)) col.Width = w;
+                ((System.ComponentModel.INotifyPropertyChanged)col).PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(GridViewColumn.Width) && !double.IsNaN(col.Width))
+                        widths[key] = col.Width;
+                };
+            }
             // 依上次的順序排；新出現的欄位維持原本相對順序接在後面
             var order = Section.ColumnOrder;
             var sorted = Columns.Columns

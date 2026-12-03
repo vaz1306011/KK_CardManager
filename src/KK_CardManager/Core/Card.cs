@@ -110,7 +110,7 @@ public sealed class Card : INotifyPropertyChanged
 
     public string FavoriteText => IsFavorite ? "★" : "☆";
 
-    /// <summary>在測試資料夾（預設 temp）裡有一份。</summary>
+    /// <summary>在測試資料夾（預設 new）裡有一份。</summary>
     public bool InTest { get; private set; }
 
     internal void SetTags(Dictionary<string, List<string>> tags, bool favorite, bool inTest)

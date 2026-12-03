@@ -157,9 +157,11 @@
                                     <MenuItem x:Name="CardTagMenu" Header="編輯 tag…" Click="CardTag_Click" />
                                     <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
                                     <MenuItem x:Name="CardTestMenu" Click="CardTest_Click" InputGestureText="Ctrl+T" />
+                                    <Separator />
                                     <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
                                     <MenuItem x:Name="CardRenameFileMenu" Header="修改檔案名稱…" Click="CardRenameFile_Click" InputGestureText="F2" />
                                     <MenuItem x:Name="CardRenameCharaMenu" Header="修改角色名稱…" Click="CardRenameChara_Click" />
+                                    <Separator />
                                     <MenuItem x:Name="CardOpenUrlMenu" Click="CardOpenUrl_Click" />
                                     <MenuItem x:Name="CardEditUrlMenu" Header="編輯網站…" Click="CardEditUrl_Click" />
                                     <Separator />

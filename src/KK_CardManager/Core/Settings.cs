@@ -3,18 +3,61 @@ using System.Text.Json;
 
 namespace KK_CardManager.Core;
 
+/// <summary>tag 類別：對應到區塊底下的一個資料夾，每個子資料夾就是一個項目。</summary>
+public sealed class CategoryConfig
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>相對於區塊根目錄的資料夾；空字串代表區塊根目錄本身。</summary>
+    public string Folder { get; set; } = "";
+}
+
+/// <summary>一種卡片的存放區，例如女性角色卡（UserData\chara\female）。</summary>
+public sealed class SectionConfig
+{
+    public string Key { get; set; } = "";
+    public string Name { get; set; } = "";
+
+    /// <summary>相對於 UserData 的路徑。</summary>
+    public string Path { get; set; } = "";
+
+    public CardType CardType { get; set; }
+
+    /// <summary>新拖入、或拿掉所有 tag 的卡片放的資料夾（相對於區塊根目錄）。</summary>
+    public string InboxFolder { get; set; } = "temp";
+
+    public List<CategoryConfig> Categories { get; set; } = [];
+}
+
 public sealed class Settings
 {
-    /// <summary>作者資料夾的根目錄，卡片實體放在 AuthorRoot\作者\。</summary>
-    public string AuthorRoot { get; set; } = "";
+    /// <summary>遊戲根目錄，底下有 UserData。</summary>
+    public string GameRoot { get; set; } = "";
 
-    /// <summary>作品資料夾的根目錄，硬連結放在 WorkRoot\作品\。</summary>
-    public string WorkRoot { get; set; } = "";
+    public string CurrentSection { get; set; } = "female";
 
-    /// <summary>整理完成後刪除拖入的原檔。</summary>
-    public bool DeleteSource { get; set; }
+    public double ThumbnailSize { get; set; } = 96;
 
-    private static string FilePath => Path.Combine(
+    public List<SectionConfig> Sections { get; set; } = DefaultSections();
+
+    public SectionConfig Section(string key) =>
+        Sections.FirstOrDefault(s => s.Key == key) ?? Sections[0];
+
+    private static List<CategoryConfig> AuthorAndWork() =>
+    [
+        new() { Name = "作者", Folder = "作者" },
+        new() { Name = "作品", Folder = "作品" },
+    ];
+
+    private static List<SectionConfig> DefaultSections() =>
+    [
+        new() { Key = "female", Name = "女性角色", Path = @"chara\female", CardType = CardType.Chara, Categories = AuthorAndWork() },
+        new() { Key = "male", Name = "男性角色", Path = @"chara\male", CardType = CardType.Chara, Categories = AuthorAndWork() },
+        new() { Key = "scene", Name = "場景", Path = @"studio\scene", CardType = CardType.Scene, Categories = [new() { Name = "作者", Folder = "" }] },
+        new() { Key = "coordinate", Name = "服裝", Path = "coordinate", CardType = CardType.Coordinate },
+    ];
+
+    private static string FilePath => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KK_CardManager", "settings.json");
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -24,7 +67,10 @@ public sealed class Settings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath));
+                if (s is { Sections.Count: > 0 }) return s;
+            }
         }
         catch (Exception)
         {
@@ -34,7 +80,7 @@ public sealed class Settings
 
     public void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
     }
 }

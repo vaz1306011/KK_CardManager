@@ -1,6 +1,10 @@
 ﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
 using KK_CardManager.Core;
 using Microsoft.Win32;
 
@@ -8,136 +12,498 @@ namespace KK_CardManager;
 
 public partial class MainWindow : Window
 {
+    public static readonly DependencyProperty ThumbSizeProperty =
+        DependencyProperty.Register(nameof(ThumbSize), typeof(double), typeof(MainWindow), new PropertyMetadata(96.0));
+
+    /// <summary>縮圖高度。</summary>
+    public double ThumbSize
+    {
+        get => (double)GetValue(ThumbSizeProperty);
+        set => SetValue(ThumbSizeProperty, value);
+    }
+
+    private const double CardAspect = 252.0 / 352.0;
+
     private readonly Settings _settings = Settings.Load();
-    private readonly ObservableCollection<CardItem> _cards = [];
+    private Library? _lib;
+    private ObservableCollection<Card> _cards = [];
+    private ListCollectionView? _view;
+    private List<FilterNode> _filterRoots = [];
+    private FilterNode? _filter;
+    private readonly List<TagPicker> _pickers = [];
+    private GridViewColumn? _thumbColumn;
+    private string _sortKey = "imported";
+    private bool _sortDesc = true;
+    private int _loadVersion;
+
+    private SectionConfig Section => _settings.Section(_settings.CurrentSection);
+    private string UserData => Path.Combine(_settings.GameRoot, "UserData");
 
     public MainWindow()
     {
         InitializeComponent();
-        CardList.ItemsSource = _cards;
-        _cards.CollectionChanged += (_, _) => UpdateDropHint();
-
-        AuthorRootBox.Text = _settings.AuthorRoot;
-        WorkRootBox.Text = _settings.WorkRoot;
-        DeleteSourceBox.IsChecked = _settings.DeleteSource;
-        RefreshFolderLists();
+        CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
+        ThumbSize = _settings.ThumbnailSize;
+        ThumbSlider.Value = ThumbSize;
     }
 
-    private void UpdateDropHint() =>
-        DropHint.Visibility = _cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-    private void RefreshFolderLists()
+    private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        var author = AuthorBox.Text;
-        var work = WorkBox.Text;
-        AuthorBox.ItemsSource = CardOrganizer.ListFolders(_settings.AuthorRoot).ToList();
-        WorkBox.ItemsSource = CardOrganizer.ListFolders(_settings.WorkRoot).ToList();
-        AuthorBox.Text = author;
-        WorkBox.Text = work;
+        SectionBox.ItemsSource = _settings.Sections;
+        SectionBox.SelectedItem = Section; // 觸發載入
+        if (!Directory.Exists(UserData)) ChooseGameRoot();
     }
 
-    #region 設定
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e) => SaveSettings();
 
-    private void ApplyRootBoxes()
+    private void SaveSettings()
     {
-        _settings.AuthorRoot = AuthorRootBox.Text.Trim();
-        _settings.WorkRoot = WorkRootBox.Text.Trim();
-        RefreshFolderLists();
-    }
-
-    private void RootBox_LostFocus(object sender, RoutedEventArgs e) => ApplyRootBoxes();
-
-    private void BrowseAuthorRoot_Click(object sender, RoutedEventArgs e) => BrowseInto(AuthorRootBox);
-
-    private void BrowseWorkRoot_Click(object sender, RoutedEventArgs e) => BrowseInto(WorkRootBox);
-
-    private void BrowseInto(System.Windows.Controls.TextBox box)
-    {
-        var dlg = new OpenFolderDialog();
-        if (Directory.Exists(box.Text)) dlg.InitialDirectory = box.Text;
-        if (dlg.ShowDialog(this) != true) return;
-        box.Text = dlg.FolderName;
-        ApplyRootBoxes();
-    }
-
-    private void DeleteSource_Changed(object sender, RoutedEventArgs e) =>
-        _settings.DeleteSource = DeleteSourceBox.IsChecked == true;
-
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
-    {
-        ApplyRootBoxes();
         try { _settings.Save(); }
-        catch (Exception) { }
+        catch (Exception ex) { MessageBox.Show(this, "無法儲存設定：" + ex.Message, Title); }
+    }
+
+    #region 載入
+
+    private async Task LoadSectionAsync()
+    {
+        var version = ++_loadVersion;
+        var section = Section;
+        TagBar.IsEnabled = false;
+
+        if (!Directory.Exists(UserData))
+        {
+            SetLibrary(null);
+            EmptyHint.Text = "請先按右上角「遊戲路徑…」選擇 Koikatsu 資料夾";
+            EmptyHint.Visibility = Visibility.Visible;
+            StatusText.Text = "";
+            return;
+        }
+
+        StatusText.Text = $"讀取 {section.Name} 中…";
+        EmptyHint.Visibility = Visibility.Collapsed;
+        Library lib;
+        try
+        {
+            var userData = UserData;
+            lib = await Task.Run(() => Library.Load(section, userData));
+        }
+        catch (Exception ex)
+        {
+            if (version == _loadVersion) StatusText.Text = "讀取失敗：" + ex.Message;
+            return;
+        }
+        if (version != _loadVersion) return; // 讀取途中又切換了區塊
+        SetLibrary(lib);
+    }
+
+    private void SetLibrary(Library? lib)
+    {
+        var selectedKeys = CardList.SelectedItems.Cast<Card>().Select(c => c.Key).ToHashSet();
+        _lib = lib;
+        _cards = new ObservableCollection<Card>(lib?.Cards ?? []);
+        _view = (ListCollectionView)CollectionViewSource.GetDefaultView(_cards);
+        _view.Filter = FilterCard;
+        _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
+        CardList.ItemsSource = _view;
+
+        BuildColumns();
+        BuildPickers();
+        BuildTree();
+        RefreshView();
+
+        foreach (var c in _cards.Where(c => selectedKeys.Contains(c.Key))) CardList.SelectedItems.Add(c);
+        if (lib is { Errors.Count: > 0 })
+            MessageBox.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
+    }
+
+    private void BuildColumns()
+    {
+        Columns.Columns.Clear();
+        _thumbColumn = new GridViewColumn
+        {
+            CellTemplate = (DataTemplate)Resources["ThumbTemplate"],
+            Width = ThumbSize * CardAspect + 16,
+        };
+        Columns.Columns.Add(_thumbColumn);
+
+        AddColumn("name", "名稱", new Binding(nameof(Card.FileName)), 380);
+        AddColumn("size", "大小", new Binding(nameof(Card.SizeText)), 90);
+        AddColumn("modified", "最後修改", new Binding(nameof(Card.Modified)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
+        AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
+        foreach (var cat in _lib?.Categories ?? [])
+            AddColumn("cat:" + cat.Name, cat.Name, new Binding($"[{cat.Name}]"), 170);
+        UpdateHeaders();
+    }
+
+    private void AddColumn(string key, string header, Binding binding, double width) =>
+        Columns.Columns.Add(new GridViewColumn
+        {
+            Header = new GridViewColumnHeader { Content = header, Tag = key, HorizontalContentAlignment = HorizontalAlignment.Left },
+            DisplayMemberBinding = binding,
+            Width = width,
+        });
+
+    private void BuildPickers()
+    {
+        _pickers.Clear();
+        foreach (var cat in _lib?.Categories ?? [])
+        {
+            var p = new TagPicker(cat.Name) { Margin = new Thickness(0, 0, 6, 0) };
+            p.SetItems(_lib!.Items[cat.Name]);
+            p.Chosen += Picker_Chosen;
+            _pickers.Add(p);
+        }
+        TagBar.ItemsSource = _pickers.ToList();
+        UpdatePickerValues();
+    }
+
+    /// <summary>重建左側篩選樹，保留展開狀態與目前選取的節點。</summary>
+    private void BuildTree()
+    {
+        var old = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
+        var expanded = old.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
+        var selectedKey = _filter?.Key ?? "all";
+        bool first = old.Count == 0;
+
+        _filterRoots = _lib == null ? [] : FilterNode.Build(_lib);
+        var all = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
+        foreach (var n in all)
+            n.IsExpanded = expanded.Contains(n.Key) || (first && n.Key.StartsWith("cat:"));
+
+        _filter = all.FirstOrDefault(n => n.Key == selectedKey) ?? all.FirstOrDefault();
+        if (_filter != null) _filter.IsSelected = true;
+        FilterTree.ItemsSource = _filterRoots;
+        UpdateCounts();
+    }
+
+    private void UpdateCounts()
+    {
+        if (_lib != null) FilterNode.UpdateCounts(_filterRoots, _lib, _cards);
     }
 
     #endregion
 
-    #region 拖入卡片
+    #region 篩選 / 排序
+
+    private bool FilterCard(object o)
+    {
+        if (o is not Card c) return false;
+        if (_filter != null && !_filter.Match(c)) return false;
+        var q = SearchBox.Text.Trim();
+        return q.Length == 0 || c.FileName.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    /// <summary>重新套用篩選與排序，保留選取與捲動位置。</summary>
+    private void RefreshView()
+    {
+        if (_view == null) return;
+        var selected = CardList.SelectedItems.Cast<Card>().ToList();
+        _view.Refresh();
+        foreach (var c in selected.Where(_view.Contains)) CardList.SelectedItems.Add(c);
+        if (CardList.SelectedItems.Count > 0) CardList.ScrollIntoView(CardList.SelectedItems[0]);
+
+        if (_lib != null)
+        {
+            EmptyHint.Text = _cards.Count == 0 ? "把卡片拖到這裡匯入" : "";
+            EmptyHint.Visibility = _view.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        UpdateStatus();
+    }
+
+    private void UpdateStatus()
+    {
+        if (_lib == null || _view == null) return;
+        StatusText.Text = $"{Section.Name}：共 {_cards.Count} 張，顯示 {_view.Count} 張，已選取 {CardList.SelectedItems.Count} 張"
+                          + $"　　{_lib.Root}";
+    }
+
+    private void Header_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not GridViewColumnHeader { Tag: string key } || _view == null) return;
+        _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported";
+        _sortKey = key;
+        _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
+        UpdateHeaders();
+    }
+
+    private void UpdateHeaders()
+    {
+        foreach (var col in Columns.Columns)
+        {
+            if (col.Header is not GridViewColumnHeader { Tag: string key } h) continue;
+            var text = ((string)h.Content).TrimEnd(' ', '▲', '▼');
+            h.Content = key == _sortKey ? $"{text} {(_sortDesc ? "▼" : "▲")}" : text;
+        }
+    }
+
+    private void FilterTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (e.NewValue is FilterNode n && n != _filter)
+        {
+            _filter = n;
+            RefreshView();
+        }
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshView();
+    }
+
+    #endregion
+
+    #region tag
+
+    private List<Card> SelectedCards => CardList.SelectedItems.Cast<Card>().ToList();
+
+    private void CardList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdatePickerValues();
+        UpdateStatus();
+    }
+
+    private void UpdatePickerValues()
+    {
+        var sel = SelectedCards;
+        TagBar.IsEnabled = sel.Count > 0;
+        foreach (var p in _pickers)
+        {
+            var values = sel.Select(c => c[p.Category]).Distinct().ToList();
+            p.SetValue(values.Count switch
+            {
+                0 => null,
+                1 => values[0].Length == 0 ? "（無）" : values[0],
+                _ => "（多個）",
+            });
+        }
+    }
+
+    private void Picker_Chosen(TagPicker picker, string? item)
+    {
+        if (_lib == null) return;
+        var cat = _lib.Categories.First(c => c.Name == picker.Category);
+        var cards = SelectedCards;
+        if (cards.Count == 0) return;
+
+        // 一個類別只能有一個項目：原本有多個的卡（例如同時在 #Fevorite 和作者資料夾）會被整理成一個
+        var multi = cards.Where(c => c.TagsOf(cat.Name).Count > 1).ToList();
+        if (multi.Count > 0)
+        {
+            var sample = string.Join("\n", multi.Take(5).Select(c => $"{c.FileName}：{c[cat.Name]}"));
+            var r = MessageBox.Show(this,
+                $"有 {multi.Count} 張卡在「{cat.Name}」裡有多個項目，設定後只會留下{(item == null ? "未分類" : $"「{item}」")}：\n\n{sample}\n\n確定要繼續嗎？",
+                Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.OK) return;
+        }
+
+        int itemCount = _lib.Items[cat.Name].Count;
+        var errors = new List<string>();
+        foreach (var c in cards)
+        {
+            try { _lib.SetTag(c, cat, item); }
+            catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
+        }
+
+        if (_lib.Items[cat.Name].Count != itemCount)
+        {
+            picker.SetItems(_lib.Items[cat.Name]);
+            BuildTree();
+        }
+        else
+        {
+            UpdateCounts();
+        }
+        RefreshView();
+        UpdatePickerValues();
+
+        if (errors.Count > 0)
+            MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+    }
+
+    #endregion
+
+    #region 匯入
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = _lib != null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private async void Window_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        if (_lib == null || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        var lib = _lib;
 
-        var files = paths.SelectMany(p => Directory.Exists(p)
-                ? Directory.EnumerateFiles(p, "*.png", SearchOption.AllDirectories)
-                : [p])
-            .Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-            .Where(p => !_cards.Any(c => string.Equals(c.SourcePath, p, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        IsEnabled = false;
+        StatusText.Text = "匯入中…";
+        var (results, skipped) = await Task.Run(() =>
+        {
+            var files = paths.SelectMany(p => Directory.Exists(p)
+                    ? Directory.EnumerateFiles(p, "*.png", SearchOption.AllDirectories)
+                    : [p])
+                .Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var res = new List<(Card Card, bool IsNew)>();
+            var skip = new List<string>();
+            foreach (var f in files)
+            {
+                try
+                {
+                    var type = CardReader.Read(f).Type;
+                    if (type != lib.Section.CardType)
+                    {
+                        skip.Add($"{Path.GetFileName(f)}：不是{lib.Section.Name}的卡片");
+                        continue;
+                    }
+                    res.Add(lib.Import(f));
+                }
+                catch (Exception ex)
+                {
+                    skip.Add($"{Path.GetFileName(f)}：{ex.Message}");
+                }
+            }
+            return (res, skip);
+        });
+        IsEnabled = true;
+        if (lib != _lib) return;
 
-        var items = files.Select(f => new CardItem(f)).ToList();
-        foreach (var item in items) _cards.Add(item);
-        await Task.WhenAll(items.Select(i => i.LoadAsync()));
+        foreach (var (card, isNew) in results.Where(r => r.IsNew)) _cards.Add(card);
+        UpdateCounts();
+
+        // 匯入的卡如果被目前的篩選擋住，就切回全部
+        var imported = results.Select(r => r.Card).Distinct().ToList();
+        if (_filter != null && imported.Any(c => !_filter.Match(c)))
+        {
+            var all = _filterRoots.First();
+            all.IsSelected = true;
+            _filter = all;
+        }
+        if (imported.Count > 0) SearchBox.Text = "";
+        CardList.SelectedItems.Clear();
+        RefreshView();
+        foreach (var c in imported) CardList.SelectedItems.Add(c);
+        if (imported.Count > 0) CardList.ScrollIntoView(imported[0]);
+        CardList.Focus();
+
+        int added = results.Count(r => r.IsNew);
+        var msg = $"匯入 {added} 張";
+        if (results.Count - added > 0) msg += $"，{results.Count - added} 張已經在收藏裡（已選取）";
+        StatusText.Text = msg;
+        if (skipped.Count > 0)
+            MessageBox.Show(this, msg + $"，略過 {skipped.Count} 個檔案：\n" + string.Join("\n", skipped.Take(20)), Title);
     }
 
     #endregion
 
-    #region 整理
+    #region 其他操作
 
-    private void Organize_Click(object sender, RoutedEventArgs e)
+    private void OpenLocation_Click(object sender, RoutedEventArgs e) => OpenLocation(SelectedCards.FirstOrDefault());
+
+    private void CardList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        ApplyRootBoxes();
-        var targets = (CardList.SelectedItems.Count > 0
-                ? CardList.SelectedItems.Cast<CardItem>()
-                : _cards)
-            .Where(c => !c.Done)
-            .ToList();
-        if (targets.Count == 0) return;
+        if (e.OriginalSource is FrameworkElement { DataContext: Card c }) OpenLocation(c);
+    }
 
-        var organizer = new CardOrganizer(_settings);
-        var author = AuthorBox.Text;
-        var work = WorkBox.Text;
-        foreach (var card in targets)
+    private static void OpenLocation(Card? card)
+    {
+        var path = card?.Paths.FirstOrDefault();
+        if (path != null) Process.Start("explorer.exe", $"/select,\"{path}\"");
+    }
+
+    private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();
+
+    private void DeleteSelected()
+    {
+        var cards = SelectedCards;
+        if (_lib == null || cards.Count == 0) return;
+        var r = MessageBox.Show(this,
+            $"要把 {cards.Count} 張卡片（包含作者、作品等所有位置的連結）移到資源回收筒嗎？",
+            Title, MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (r != MessageBoxResult.OK) return;
+
+        var errors = new List<string>();
+        foreach (var c in cards)
         {
             try
             {
-                var r = organizer.Organize(card.SourcePath, author, work);
-                card.Status = (r.AlreadyExisted ? "已存在：" : "→ ") + r.AuthorPath
-                    + (r.WorkPath != null ? $"\n→ {r.WorkPath}（硬連結）" : "");
-                card.Done = true;
+                _lib.Delete(c);
+                _cards.Remove(c);
             }
             catch (Exception ex)
             {
-                card.Status = "失敗：" + ex.Message;
+                errors.Add($"{c.FileName}：{ex.Message}");
             }
         }
-        RefreshFolderLists();
+        UpdateCounts();
+        RefreshView();
+        if (errors.Count > 0)
+            MessageBox.Show(this, "部分卡片刪除失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }
 
-    private void Remove_Click(object sender, RoutedEventArgs e)
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        foreach (var c in CardList.SelectedItems.Cast<CardItem>().ToList()) _cards.Remove(c);
+        if (e.Key == Key.F5)
+        {
+            _ = LoadSectionAsync();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && CardList.IsKeyboardFocusWithin)
+        {
+            DeleteSelected();
+            e.Handled = true;
+        }
     }
 
-    private void ClearDone_Click(object sender, RoutedEventArgs e)
+    private void SectionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        foreach (var c in _cards.Where(c => c.Done).ToList()) _cards.Remove(c);
+        if (SectionBox.SelectedItem is not SectionConfig s) return;
+        _settings.CurrentSection = s.Key;
+        _filter = null;
+        _filterRoots = [];
+        _ = LoadSectionAsync();
+    }
+
+    private void Reload_Click(object sender, RoutedEventArgs e) => _ = LoadSectionAsync();
+
+    private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        ThumbSize = Math.Round(e.NewValue);
+        _settings.ThumbnailSize = ThumbSize;
+        if (_thumbColumn != null) _thumbColumn.Width = ThumbSize * CardAspect + 16;
+    }
+
+    private void GameRoot_Click(object sender, RoutedEventArgs e) => ChooseGameRoot();
+
+    private void ChooseGameRoot()
+    {
+        var dlg = new OpenFolderDialog { Title = "選擇 Koikatsu 遊戲資料夾（裡面有 UserData）" };
+        if (Directory.Exists(_settings.GameRoot)) dlg.InitialDirectory = _settings.GameRoot;
+        if (dlg.ShowDialog(this) != true) return;
+        if (!Directory.Exists(Path.Combine(dlg.FolderName, "UserData")))
+        {
+            MessageBox.Show(this, "這個資料夾裡沒有 UserData，請選擇遊戲的根目錄。", Title);
+            return;
+        }
+        _settings.GameRoot = dlg.FolderName;
+        SaveSettings();
+        _ = LoadSectionAsync();
+    }
+
+    private void Categories_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new CategoryWindow(Section, _lib?.Root) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        SaveSettings();
+        _ = LoadSectionAsync();
     }
 
     #endregion

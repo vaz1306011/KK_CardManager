@@ -1,0 +1,112 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using KK_CardManager.Core;
+
+namespace KK_CardManager;
+
+/// <summary>左側篩選樹的節點。</summary>
+public sealed class FilterNode : INotifyPropertyChanged
+{
+    public required string Key { get; init; }
+    public required string Label { get; init; }
+    public required Func<Card, bool> Match { get; init; }
+    public ObservableCollection<FilterNode> Children { get; } = [];
+
+    private int _count;
+    public int Count
+    {
+        get => _count;
+        set { _count = value; OnPropertyChanged(nameof(Display)); }
+    }
+
+    public string Display => $"{Label}  ({Count})";
+
+    private bool _isSelected;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { _isSelected = value; OnPropertyChanged(nameof(IsSelected)); }
+    }
+
+    private bool _isExpanded;
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set { _isExpanded = value; OnPropertyChanged(nameof(IsExpanded)); }
+    }
+
+    public IEnumerable<FilterNode> SelfAndDescendants() =>
+        Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    /// <summary>依目前的類別與項目建立整棵樹。項目節點包含底下子資料夾的卡片。</summary>
+    public static List<FilterNode> Build(Library lib)
+    {
+        var roots = new List<FilterNode>
+        {
+            new() { Key = "all", Label = "全部", Match = _ => true },
+            new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag },
+        };
+
+        foreach (var cat in lib.Categories)
+        {
+            var name = cat.Name;
+            var catNode = new FilterNode { Key = "cat:" + name, Label = name, Match = c => c.TagsOf(name).Count > 0 };
+            catNode.Children.Add(new FilterNode { Key = $"none:{name}", Label = "（未設定）", Match = c => c.TagsOf(name).Count == 0 });
+
+            var byPath = new Dictionary<string, FilterNode>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in lib.Items[name])
+            {
+                var it = item;
+                var prefix = it + "\\";
+                var sep = it.LastIndexOf('\\');
+                var node = new FilterNode
+                {
+                    Key = $"item:{name}:{it}",
+                    Label = sep < 0 ? it : it[(sep + 1)..],
+                    Match = c => c.TagsOf(name).Any(t =>
+                        t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
+                };
+                byPath[it] = node;
+                var parent = sep < 0 ? null : byPath.GetValueOrDefault(it[..sep]);
+                (parent ?? catNode).Children.Add(node);
+            }
+            roots.Add(catNode);
+        }
+        return roots;
+    }
+
+    /// <summary>重新計算每個節點的卡片數。</summary>
+    public static void UpdateCounts(IEnumerable<FilterNode> roots, Library lib, IReadOnlyCollection<Card> cards)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        void Inc(string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
+
+        foreach (var c in cards)
+        {
+            Inc("all");
+            if (!c.HasAnyTag) Inc("untagged");
+            foreach (var cat in lib.Categories)
+            {
+                var tags = c.TagsOf(cat.Name);
+                if (tags.Count == 0) { Inc($"none:{cat.Name}"); continue; }
+                Inc("cat:" + cat.Name);
+                // 每個項目和它的上層都算一次（同一張卡不重複計算）
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var t in tags)
+                {
+                    var parts = t.Split('\\');
+                    for (int i = 1; i <= parts.Length; i++)
+                        keys.Add(string.Join('\\', parts[..i]));
+                }
+                foreach (var k in keys) Inc($"item:{cat.Name}:{k}");
+            }
+        }
+
+        foreach (var n in roots.SelectMany(r => r.SelfAndDescendants()))
+            n.Count = counts.TryGetValue(n.Key, out var v) ? v : 0;
+    }
+}

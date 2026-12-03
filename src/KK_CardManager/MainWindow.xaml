@@ -14,7 +14,7 @@
         </DataTemplate>
         <DataTemplate x:Key="StarTemplate">
             <TextBlock Text="{Binding FavoriteText}" FontSize="18" Cursor="Hand" Padding="4,0"
-                       ToolTip="切換最愛" MouseLeftButtonUp="Star_MouseLeftButtonUp">
+                       Tag="Star" ToolTip="切換最愛" MouseLeftButtonUp="Star_MouseLeftButtonUp">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Opacity" Value="0.35" />

@@ -1348,6 +1348,8 @@ public partial class MainWindow : Window
 
     private void CardList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        // 連按星星只是切換最愛，不開檔案位置
+        if (e.OriginalSource is FrameworkElement { Tag: "Star" }) return;
         if (e.OriginalSource is FrameworkElement { DataContext: Card c }) OpenLocation(c);
     }
 

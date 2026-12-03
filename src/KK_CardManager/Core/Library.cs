@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 
 namespace KK_CardManager.Core;
@@ -6,6 +7,8 @@ namespace KK_CardManager.Core;
 /// 一個區塊（例如 UserData\chara\female）裡的所有卡片。
 /// 資料夾結構本身就是資料：類別資料夾\項目\卡片.png 代表卡片有這個 tag，
 /// 同一張卡的多個位置用硬連結指向同一個實體檔案。
+/// 最愛資料夾（例如 作者\#Fevorite）裡的卡片硬連結代表最愛卡片，
+/// 指向項目資料夾的 junction 代表最愛項目（例如最愛作者）。
 /// </summary>
 public sealed class Library
 {
@@ -19,9 +22,16 @@ public sealed class Library
 
     private readonly Dictionary<FileKey, Card> _byKey = [];
 
+    /// <summary>最愛項目 → 最愛資料夾裡對應的 junction。</summary>
+    private readonly Dictionary<(string Cat, string Item), string> _favoriteItems = new(ItemKeyComparer.Instance);
+
     public SectionConfig Section { get; }
     public string Root { get; }
     public string InboxDir => Combine(Root, Section.InboxFolder);
+
+    /// <summary>最愛資料夾，沒有設定時為 null。</summary>
+    public string? FavoriteDir { get; }
+
     public IReadOnlyList<CategoryConfig> Categories => Section.Categories;
 
     public List<Card> Cards { get; } = [];
@@ -36,6 +46,8 @@ public sealed class Library
     {
         Section = section;
         Root = root;
+        var fav = section.EffectiveFavoriteFolder;
+        FavoriteDir = fav.Length > 0 ? Path.Combine(root, fav) : null;
     }
 
     public static Library Load(SectionConfig section, string userData)
@@ -46,6 +58,7 @@ public sealed class Library
 
         foreach (var cat in section.Categories)
             lib.Items[cat.Name] = lib.ScanItems(cat);
+        lib.ScanFavoriteItems();
 
         foreach (var file in Directory.EnumerateFiles(lib.Root, "*.png", Enum))
         {
@@ -63,6 +76,14 @@ public sealed class Library
 
     private static string Combine(string a, string b) => b.Length == 0 ? a : Path.Combine(a, b);
 
+    private static bool SameDir(string? a, string? b) =>
+        a != null && b != null && string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b),
+            StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsUnder(string path, string dir) =>
+        SameDir(path, dir) || path.StartsWith(Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase);
+
     public string CategoryDir(CategoryConfig cat) => Combine(Root, cat.Folder);
 
     private List<string> ScanItems(CategoryConfig cat)
@@ -70,6 +91,7 @@ public sealed class Library
         var dir = CategoryDir(cat);
         if (!Directory.Exists(dir)) return [];
         return Directory.EnumerateDirectories(dir, "*", Enum)
+            .Where(d => FavoriteDir == null || !IsUnder(d, FavoriteDir))
             .Select(d => Path.GetRelativePath(dir, d))
             .Where(rel => cat.Folder.Length > 0 || !IsReservedTopFolder(rel))
             .Order(StringComparer.CurrentCultureIgnoreCase)
@@ -84,12 +106,10 @@ public sealed class Library
                || Section.Categories.Any(c => c.Folder.Length > 0 && top.Equals(c.Folder, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>路徑屬於哪個類別的哪個項目。</summary>
-    private (CategoryConfig Cat, string Item)? Classify(string path)
+    /// <summary>資料夾（相對於區塊根目錄）屬於哪個類別的哪個項目。</summary>
+    private (CategoryConfig Cat, string Item)? ClassifyDir(string relDir)
     {
-        var relDir = Path.GetRelativePath(Root, Path.GetDirectoryName(path)!);
-        if (relDir == ".") return null;
-
+        if (relDir == "." || relDir.StartsWith("..")) return null;
         foreach (var cat in Section.Categories.Where(c => c.Folder.Length > 0))
         {
             var prefix = cat.Folder + Path.DirectorySeparatorChar;
@@ -101,6 +121,18 @@ public sealed class Library
             return (rootCat, relDir);
         return null;
     }
+
+    /// <summary>檔案屬於哪個類別的哪個項目；最愛資料夾裡的檔案不算任何項目。</summary>
+    private (CategoryConfig Cat, string Item)? Classify(string path)
+    {
+        var dir = Path.GetDirectoryName(path)!;
+        if (SameDir(dir, FavoriteDir)) return null;
+        return ClassifyDir(Path.GetRelativePath(Root, dir));
+    }
+
+    private bool IsFavoriteLink(string path) => SameDir(Path.GetDirectoryName(path), FavoriteDir);
+
+    private bool IsInboxLink(string path) => SameDir(Path.GetDirectoryName(path), InboxDir);
 
     private Card AddPath(string path)
     {
@@ -126,7 +158,40 @@ public sealed class Library
             if (!tags.TryGetValue(cat.Name, out var list)) tags[cat.Name] = list = [];
             if (!list.Contains(item, StringComparer.OrdinalIgnoreCase)) list.Add(item);
         }
-        card.SetTags(tags);
+        card.SetTags(tags, card.Paths.Any(IsFavoriteLink));
+    }
+
+    /// <summary>
+    /// 先放好 <paramref name="keep"/> 之外要保留的位置，再刪除 <paramref name="remove"/>。
+    /// 會刪光所有位置時，先在未分類資料夾留一份。
+    /// </summary>
+    private void RemoveLinks(Card card, List<string> remove)
+    {
+        if (remove.Count == 0) return;
+        if (card.Paths.All(p => remove.Contains(p, StringComparer.OrdinalIgnoreCase)))
+        {
+            Directory.CreateDirectory(InboxDir);
+            var inbox = FileUtil.FreePath(InboxDir, card.FileName);
+            HardLink.Create(inbox, card.Paths[0]);
+            card.Paths.Add(inbox);
+        }
+        foreach (var p in remove)
+        {
+            File.Delete(p);
+            card.Paths.Remove(p);
+        }
+    }
+
+    /// <summary>在資料夾建立卡片的硬連結（已經有就沿用），回傳路徑。</summary>
+    private string LinkInto(Card card, string dir)
+    {
+        var existing = card.Paths.FirstOrDefault(p => SameDir(Path.GetDirectoryName(p), dir));
+        if (existing != null) return existing;
+        Directory.CreateDirectory(dir);
+        var path = FileUtil.FreePath(dir, card.FileName, p => HardLink.GetKey(p) == card.Key);
+        if (!File.Exists(path)) HardLink.Create(path, card.Paths[0]);
+        if (!card.Paths.Contains(path, StringComparer.OrdinalIgnoreCase)) card.Paths.Add(path);
+        return path;
     }
 
     #region 匯入
@@ -137,8 +202,7 @@ public sealed class Library
     public (Card Card, bool IsNew) Import(string source)
     {
         var full = Path.GetFullPath(source);
-        if (full.StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            && _byKey.TryGetValue(HardLink.GetKey(full), out var inside))
+        if (IsUnder(full, Root) && _byKey.TryGetValue(HardLink.GetKey(full), out var inside))
             return (inside, false);
 
         var size = new FileInfo(full).Length;
@@ -168,40 +232,14 @@ public sealed class Library
         if (item != null)
         {
             item = FileUtil.CheckItemPath(item);
-            var dir = Path.Combine(CategoryDir(cat), item);
-            keep = oldLinks.FirstOrDefault(p =>
-                string.Equals(Path.GetDirectoryName(p), dir, StringComparison.OrdinalIgnoreCase));
-            if (keep == null)
-            {
-                Directory.CreateDirectory(dir);
-                keep = FileUtil.FreePath(dir, card.FileName, p => HardLink.GetKey(p) == card.Key);
-                if (!File.Exists(keep)) HardLink.Create(keep, card.Paths[0]);
-                if (!card.Paths.Contains(keep, StringComparer.OrdinalIgnoreCase)) card.Paths.Add(keep);
-                AddItem(cat, item);
-            }
+            keep = LinkInto(card, Path.Combine(CategoryDir(cat), item));
+            AddItem(cat, item);
         }
 
         var remove = oldLinks.Where(p => p != keep).ToList();
         if (item != null)
-        {
-            // 有 tag 了就不用留在未分類
-            remove.AddRange(card.Paths.Where(p =>
-                string.Equals(Path.GetDirectoryName(p), InboxDir, StringComparison.OrdinalIgnoreCase)));
-        }
-        else if (remove.Count > 0 && remove.Count == card.Paths.Count)
-        {
-            // 拿掉最後一個位置前先放回未分類
-            Directory.CreateDirectory(InboxDir);
-            var inbox = FileUtil.FreePath(InboxDir, card.FileName);
-            HardLink.Create(inbox, card.Paths[0]);
-            card.Paths.Add(inbox);
-        }
-
-        foreach (var p in remove)
-        {
-            File.Delete(p);
-            card.Paths.Remove(p);
-        }
+            remove.AddRange(card.Paths.Where(IsInboxLink)); // 有 tag 了就不用留在未分類
+        RemoveLinks(card, remove);
         RebuildTags(card);
     }
 
@@ -217,11 +255,116 @@ public sealed class Library
         list.Sort(StringComparer.CurrentCultureIgnoreCase);
     }
 
-    public void CreateItem(CategoryConfig cat, string item)
+    #endregion
+
+    #region 最愛
+
+    /// <summary>設定單張卡片是否為最愛：在最愛資料夾放一個硬連結。</summary>
+    public void SetCardFavorite(Card card, bool favorite)
     {
-        item = FileUtil.CheckItemPath(item);
-        Directory.CreateDirectory(Path.Combine(CategoryDir(cat), item));
-        AddItem(cat, item);
+        if (FavoriteDir == null) throw new InvalidOperationException("這個區塊沒有設定最愛資料夾");
+        if (favorite)
+        {
+            LinkInto(card, FavoriteDir);
+            RemoveLinks(card, card.Paths.Where(IsInboxLink).ToList());
+        }
+        else
+        {
+            RemoveLinks(card, card.Paths.Where(IsFavoriteLink).ToList());
+        }
+        RebuildTags(card);
+    }
+
+    public bool IsFavoriteItem(string cat, string item) => _favoriteItems.ContainsKey((cat, item));
+
+    /// <summary>卡片的某個項目（或它的上層）是不是最愛項目。</summary>
+    public bool HasFavoriteItem(Card card) =>
+        _favoriteItems.Count > 0 && Categories.Any(cat => card.TagsOf(cat.Name).Any(t =>
+        {
+            var parts = t.Split(Path.DirectorySeparatorChar);
+            for (int i = 1; i <= parts.Length; i++)
+                if (IsFavoriteItem(cat.Name, string.Join(Path.DirectorySeparatorChar, parts[..i])))
+                    return true;
+            return false;
+        }));
+
+    /// <summary>找出最愛資料夾裡的 junction，對應回類別項目。</summary>
+    private void ScanFavoriteItems()
+    {
+        if (FavoriteDir == null || !Directory.Exists(FavoriteDir)) return;
+        string realRoot;
+        try { realRoot = HardLink.GetFinalPath(Root); }
+        catch (Exception) { return; }
+
+        foreach (var d in new DirectoryInfo(FavoriteDir).EnumerateDirectories())
+        {
+            if (d.LinkTarget == null) continue;
+            try
+            {
+                var target = HardLink.GetFinalPath(d.FullName);
+                if (ClassifyDir(Path.GetRelativePath(realRoot, target)) is var (cat, item))
+                    _favoriteItems[(cat.Name, item)] = d.FullName;
+            }
+            catch (Exception ex)
+            {
+                Errors.Add($"{d.FullName}：{ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>設定項目（例如某個作者）是否為最愛：在最愛資料夾放一個指向項目資料夾的 junction。</summary>
+    public void SetItemFavorite(CategoryConfig cat, string item, bool favorite)
+    {
+        if (FavoriteDir == null) throw new InvalidOperationException("這個區塊沒有設定最愛資料夾");
+        var key = (cat.Name, item);
+        if (favorite)
+        {
+            if (_favoriteItems.ContainsKey(key)) return;
+            var target = HardLink.GetFinalPath(Path.Combine(CategoryDir(cat), item));
+            Directory.CreateDirectory(FavoriteDir);
+            var name = Path.GetFileName(item);
+            var link = Path.Combine(FavoriteDir, name);
+            for (int i = 2; Path.Exists(link); i++) link = Path.Combine(FavoriteDir, $"{name} ({i})");
+            CreateJunction(link, target);
+            _favoriteItems[key] = link;
+        }
+        else if (_favoriteItems.TryGetValue(key, out var link))
+        {
+            // 只刪除 junction 本身，不會動到目標資料夾
+            if (new DirectoryInfo(link).LinkTarget == null)
+                throw new InvalidOperationException($"{link} 不是 junction，不刪除");
+            Directory.Delete(link);
+            _favoriteItems.Remove(key);
+        }
+    }
+
+    private static void CreateJunction(string link, string target)
+    {
+        var psi = new ProcessStartInfo("cmd.exe")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+        };
+        foreach (var a in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEnd();
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0 || !Directory.Exists(link))
+            throw new IOException($"無法建立 junction：{link}\n{err.Trim()}");
+    }
+
+    private sealed class ItemKeyComparer : IEqualityComparer<(string Cat, string Item)>
+    {
+        public static readonly ItemKeyComparer Instance = new();
+
+        public bool Equals((string Cat, string Item) x, (string Cat, string Item) y) =>
+            x.Cat == y.Cat && string.Equals(x.Item, y.Item, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string Cat, string Item) k) =>
+            HashCode.Combine(k.Cat, StringComparer.OrdinalIgnoreCase.GetHashCode(k.Item));
     }
 
     #endregion

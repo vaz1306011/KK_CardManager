@@ -11,6 +11,22 @@
             <Image Source="{Binding Thumbnail}" Stretch="Uniform" Margin="0,2"
                    Height="{Binding ThumbSize, ElementName=Root}" />
         </DataTemplate>
+        <DataTemplate x:Key="StarTemplate">
+            <TextBlock Text="{Binding FavoriteText}" FontSize="18" Cursor="Hand" Padding="4,0"
+                       ToolTip="切換最愛" MouseLeftButtonUp="Star_MouseLeftButtonUp">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Opacity" Value="0.35" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                                <Setter Property="Foreground" Value="Gold" />
+                                <Setter Property="Opacity" Value="1" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </DataTemplate>
     </Window.Resources>
     <DockPanel>
         <!-- 工具列 -->
@@ -51,7 +67,14 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <TreeView x:Name="FilterTree" Margin="10,0,0,0" SelectedItemChanged="FilterTree_SelectedItemChanged">
+            <TreeView x:Name="FilterTree" Margin="10,0,0,0" SelectedItemChanged="FilterTree_SelectedItemChanged"
+                      PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown">
+                <TreeView.ContextMenu>
+                    <ContextMenu Opened="TreeMenu_Opened">
+                        <MenuItem x:Name="ItemFavMenu" Click="ItemFav_Click" />
+                        <MenuItem x:Name="ItemOpenMenu" Header="開啟資料夾" Click="ItemOpen_Click" />
+                    </ContextMenu>
+                </TreeView.ContextMenu>
                 <TreeView.ItemContainerStyle>
                     <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                         <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
@@ -75,7 +98,8 @@
                     <GridView x:Name="Columns" />
                 </ListView.View>
                 <ListView.ContextMenu>
-                    <ContextMenu>
+                    <ContextMenu Opened="CardMenu_Opened">
+                        <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
                         <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
                         <Separator />
                         <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />

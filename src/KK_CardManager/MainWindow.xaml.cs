@@ -126,6 +126,14 @@ public partial class MainWindow : Window
         };
         Columns.Columns.Add(_thumbColumn);
 
+        if (_lib?.FavoriteDir != null)
+            Columns.Columns.Add(new GridViewColumn
+            {
+                Header = new GridViewColumnHeader { Content = "★", Tag = "fav", ToolTip = "最愛" },
+                CellTemplate = (DataTemplate)Resources["StarTemplate"],
+                Width = 48,
+            });
+
         AddColumn("name", "名稱", new Binding(nameof(Card.FileName)), 380);
         AddColumn("size", "大小", new Binding(nameof(Card.SizeText)), 90);
         AddColumn("modified", "最後修改", new Binding(nameof(Card.Modified)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
@@ -149,12 +157,18 @@ public partial class MainWindow : Window
         foreach (var cat in _lib?.Categories ?? [])
         {
             var p = new TagPicker(cat.Name) { Margin = new Thickness(0, 0, 6, 0) };
-            p.SetItems(_lib!.Items[cat.Name]);
+            SetPickerItems(p);
             p.Chosen += Picker_Chosen;
             _pickers.Add(p);
         }
         TagBar.ItemsSource = _pickers.ToList();
         UpdatePickerValues();
+    }
+
+    private void SetPickerItems(TagPicker p)
+    {
+        var lib = _lib!;
+        p.SetItems(lib.Items[p.Category], i => lib.IsFavoriteItem(p.Category, i));
     }
 
     /// <summary>重建左側篩選樹，保留展開狀態與目前選取的節點。</summary>
@@ -307,7 +321,7 @@ public partial class MainWindow : Window
 
         if (_lib.Items[cat.Name].Count != itemCount)
         {
-            picker.SetItems(_lib.Items[cat.Name]);
+            SetPickerItems(picker);
             BuildTree();
         }
         else
@@ -319,6 +333,96 @@ public partial class MainWindow : Window
 
         if (errors.Count > 0)
             MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+    }
+
+    #endregion
+
+    #region 最愛
+
+    private void Star_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Card card }) return;
+        // 點到已選取的多張卡之一時，一起切換
+        var cards = CardList.SelectedItems.Contains(card) ? SelectedCards : [card];
+        SetCardFavorite(cards, !card.IsFavorite);
+        e.Handled = true;
+    }
+
+    private void CardMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        var sel = SelectedCards;
+        CardFavMenu.IsEnabled = _lib?.FavoriteDir != null && sel.Count > 0;
+        CardFavMenu.Header = sel.Count > 0 && sel.All(c => c.IsFavorite) ? "移除最愛" : "加入最愛";
+    }
+
+    private void CardFav_Click(object sender, RoutedEventArgs e) => ToggleSelectedFavorite();
+
+    private void ToggleSelectedFavorite()
+    {
+        var sel = SelectedCards;
+        if (sel.Count > 0 && _lib?.FavoriteDir != null) SetCardFavorite(sel, !sel.All(c => c.IsFavorite));
+    }
+
+    private void SetCardFavorite(List<Card> cards, bool favorite)
+    {
+        if (_lib == null) return;
+        var errors = new List<string>();
+        foreach (var c in cards)
+        {
+            try { _lib.SetCardFavorite(c, favorite); }
+            catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
+        }
+        UpdateCounts();
+        RefreshView();
+        if (errors.Count > 0)
+            MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+    }
+
+    private FilterNode? _menuNode;
+
+    private void FilterTree_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // 右鍵只記下點到的節點，不改變目前的篩選
+        _menuNode = (e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>()?.DataContext as FilterNode;
+    }
+
+    private void TreeMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        var node = _menuNode;
+        bool isItem = node is { Category: not null, Item: not null } && _lib != null;
+        ItemOpenMenu.IsEnabled = isItem;
+        ItemFavMenu.IsEnabled = isItem && _lib!.FavoriteDir != null;
+        ItemFavMenu.Header = isItem && _lib!.IsFavoriteItem(node!.Category!.Name, node.Item!)
+            ? $"把「{node.Label.TrimStart('★', ' ')}」移出最愛"
+            : isItem ? $"把「{node!.Label}」加入最愛" : "加入最愛";
+    }
+
+    private void ItemFav_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        try
+        {
+            _lib.SetItemFavorite(cat, item, !_lib.IsFavoriteItem(cat.Name, item));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, Title);
+        }
+        BuildPickers();
+        BuildTree();
+        RefreshView();
+    }
+
+    private void ItemOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        var dir = Path.Combine(_lib.CategoryDir(cat), item);
+        if (!Directory.Exists(dir)) return;
+        var dopusrt = FindDopusRt();
+        if (dopusrt != null)
+            Process.Start(dopusrt, $"/cmd Go \"{dir}\"");
+        else
+            Process.Start("explorer.exe", $"\"{dir}\"");
     }
 
     #endregion
@@ -454,6 +558,11 @@ public partial class MainWindow : Window
         {
             SearchBox.Focus();
             SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            ToggleSelectedFavorite();
             e.Handled = true;
         }
         else if (e.Key == Key.Delete && CardList.IsKeyboardFocusWithin)

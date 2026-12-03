@@ -8,7 +8,12 @@ namespace KK_CardManager;
 /// <summary>某一個 tag 類別的下拉選單：可搜尋、選擇項目、新增項目、清除。</summary>
 public partial class TagPicker : UserControl
 {
-    private IReadOnlyList<string> _items = [];
+    private sealed record Entry(string Value, string Text, bool Favorite)
+    {
+        public override string ToString() => Favorite ? "★ " + Text : Text;
+    }
+
+    private List<Entry> _items = [];
 
     /// <summary>選了項目（null 代表清除）。</summary>
     public event Action<TagPicker, string?>? Chosen;
@@ -22,9 +27,12 @@ public partial class TagPicker : UserControl
         CaptionText.Text = category;
     }
 
-    public void SetItems(IReadOnlyList<string> items)
+    /// <summary>設定項目清單，最愛項目排在最前面並加上 ★。</summary>
+    public void SetItems(IEnumerable<string> items, Func<string, bool>? isFavorite = null)
     {
-        _items = items;
+        _items = items.Select(i => new Entry(i, Display(i), isFavorite?.Invoke(i) ?? false))
+            .OrderByDescending(e => e.Favorite)
+            .ToList();
         ApplyFilter();
     }
 
@@ -43,13 +51,13 @@ public partial class TagPicker : UserControl
     private void ApplyFilter()
     {
         var f = FilterBox.Text.Trim();
-        var shown = _items.Select(Display)
-            .Where(i => f.Length == 0 || i.Contains(f, StringComparison.CurrentCultureIgnoreCase))
+        var shown = _items
+            .Where(i => f.Length == 0 || i.Text.Contains(f, StringComparison.CurrentCultureIgnoreCase))
             .ToList();
         List.ItemsSource = shown;
         if (shown.Count > 0) List.SelectedIndex = 0;
 
-        bool exact = shown.Any(i => string.Equals(i, f.Replace('\\', '/'), StringComparison.CurrentCultureIgnoreCase));
+        bool exact = shown.Any(i => string.Equals(i.Text, f.Replace('\\', '/'), StringComparison.CurrentCultureIgnoreCase));
         AddButton.Visibility = f.Length > 0 && !exact ? Visibility.Visible : Visibility.Collapsed;
         AddButton.Content = $"新增「{f}」";
     }
@@ -80,8 +88,8 @@ public partial class TagPicker : UserControl
                 // 有完全相同或篩選後的項目就選它，否則新增
                 if (AddButton.Visibility == Visibility.Visible && List.Items.Count == 0)
                     Choose(FilterBox.Text.Trim());
-                else if (List.SelectedItem is string s)
-                    Choose(s);
+                else if (List.SelectedItem is Entry s)
+                    Choose(s.Value);
                 e.Handled = true;
                 break;
             case Key.Escape:
@@ -93,12 +101,12 @@ public partial class TagPicker : UserControl
 
     private void List_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is FrameworkElement { DataContext: string s }) Choose(s);
+        if (e.OriginalSource is FrameworkElement { DataContext: Entry s }) Choose(s.Value);
     }
 
     private void List_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && List.SelectedItem is string s) Choose(s);
+        if (e.Key == Key.Enter && List.SelectedItem is Entry s) Choose(s.Value);
     }
 
     private void AddButton_Click(object sender, RoutedEventArgs e) => Choose(FilterBox.Text.Trim());

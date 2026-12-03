@@ -12,6 +12,10 @@ public sealed class FilterNode : INotifyPropertyChanged
     public required Func<Card, bool> Match { get; init; }
     public ObservableCollection<FilterNode> Children { get; } = [];
 
+    /// <summary>項目節點才有：所屬類別與項目路徑。</summary>
+    public CategoryConfig? Category { get; init; }
+    public string? Item { get; init; }
+
     private int _count;
     public int Count
     {
@@ -50,6 +54,11 @@ public sealed class FilterNode : INotifyPropertyChanged
             new() { Key = "all", Label = "全部", Match = _ => true },
             new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag },
         };
+        if (lib.FavoriteDir != null)
+        {
+            roots.Add(new() { Key = "fav", Label = "★ 最愛卡片", Match = c => c.IsFavorite });
+            roots.Add(new() { Key = "favitem", Label = "★ 最愛項目的卡", Match = lib.HasFavoriteItem });
+        }
 
         foreach (var cat in lib.Categories)
         {
@@ -63,10 +72,13 @@ public sealed class FilterNode : INotifyPropertyChanged
                 var it = item;
                 var prefix = it + "\\";
                 var sep = it.LastIndexOf('\\');
+                var label = sep < 0 ? it : it[(sep + 1)..];
                 var node = new FilterNode
                 {
                     Key = $"item:{name}:{it}",
-                    Label = sep < 0 ? it : it[(sep + 1)..],
+                    Label = lib.IsFavoriteItem(name, it) ? "★ " + label : label,
+                    Category = cat,
+                    Item = it,
                     Match = c => c.TagsOf(name).Any(t =>
                         t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
                 };
@@ -89,6 +101,8 @@ public sealed class FilterNode : INotifyPropertyChanged
         {
             Inc("all");
             if (!c.HasAnyTag) Inc("untagged");
+            if (c.IsFavorite) Inc("fav");
+            if (lib.HasFavoriteItem(c)) Inc("favitem");
             foreach (var cat in lib.Categories)
             {
                 var tags = c.TagsOf(cat.Name);

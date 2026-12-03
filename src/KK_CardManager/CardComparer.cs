@@ -27,6 +27,7 @@ public sealed partial class CardComparer(string key, bool descending) : ICompare
         {
             r = key switch
             {
+                "fav" => a.IsFavorite.CompareTo(b.IsFavorite),
                 "size" => a.Size.CompareTo(b.Size),
                 "modified" => a.Modified.CompareTo(b.Modified),
                 "imported" => a.Imported.CompareTo(b.Imported),

@@ -573,7 +573,7 @@ public partial class MainWindow : Window
             Process.Start("explorer.exe", select ? $"/select,\"{path}\"" : $"\"{path}\"");
             return;
         }
-        var rt = Process.Start(dopusrt, $"/cmd Go \"{path}\"");
+        var rt = Process.Start(dopusrt, $"/cmd Go \"{path}\" NEWTAB");
         if (rt != null) _ = BringOpusToFrontAsync(rt);
     }
 

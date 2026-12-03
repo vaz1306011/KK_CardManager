@@ -177,6 +177,7 @@
                                     <GridView.ColumnHeaderContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="調整所有欄位至最適大小" Click="AutoFitColumns_Click" />
+                                            <MenuItem Header="編輯欄位…" Click="EditColumns_Click" />
                                         </ContextMenu>
                                     </GridView.ColumnHeaderContextMenu>
                                 </GridView>
@@ -190,6 +191,7 @@
                                     <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
                                     <MenuItem x:Name="CardRenameFileMenu" Header="修改檔案名稱…" Click="CardRenameFile_Click" InputGestureText="F2" />
                                     <MenuItem x:Name="CardRenameCharaMenu" Header="修改角色名稱…" Click="CardRenameChara_Click" />
+                                    <MenuItem x:Name="CardConvertMenu" Header="轉成 KK 卡…" Click="CardConvert_Click" />
                                     <Separator />
                                     <MenuItem x:Name="CardOpenUrlMenu" Click="CardOpenUrl_Click" />
                                     <MenuItem x:Name="CardEditUrlMenu" Header="編輯網站…" Click="CardEditUrl_Click" />

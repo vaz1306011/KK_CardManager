@@ -15,8 +15,11 @@ public sealed class Dialog : Window
     /// <summary>輸入框，只有 <see cref="Input"/> 和 <see cref="InputFields"/> 會用到。</summary>
     private readonly List<TextBox> _inputs = [];
 
+    /// <summary>勾選框，只有 <see cref="Checklist"/> 會用到。</summary>
+    private readonly List<CheckBox> _checks = [];
+
     private Dialog(string message, string title, IEnumerable<(string Label, bool IsDefault, bool IsCancel)> buttons, MessageBoxImage image,
-        IReadOnlyList<(string? Label, string Value)>? inputs = null)
+        IReadOnlyList<(string? Label, string Value)>? inputs = null, IReadOnlyList<(string Label, bool Checked)>? checks = null)
     {
         Title = title;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -96,6 +99,19 @@ public sealed class Dialog : Window
                 _inputs[0].Focus();
                 _inputs[0].SelectAll();
             };
+        }
+        else if (checks is { Count: > 0 })
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(scroll);
+            foreach (var (label, isChecked) in checks)
+            {
+                var box = new CheckBox { Content = label, IsChecked = isChecked, FontSize = 14, Margin = new Thickness(0, 6, 0, 0) };
+                stack.Children.Add(box);
+                _checks.Add(box);
+            }
+            Grid.SetColumn(stack, 1);
+            body.Children.Add(stack);
         }
         else
         {
@@ -193,6 +209,15 @@ public sealed class Dialog : Window
         var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question) { Owner = owner };
         dlg.ShowDialog();
         return dlg._clicked < options.Count ? dlg._clicked : -1;
+    }
+
+    /// <summary>列出多個勾選框讓使用者勾選；取消時傳回 null。</summary>
+    public static bool[]? Checklist(Window owner, string message, string title, IReadOnlyList<(string Label, bool Checked)> items)
+    {
+        var buttons = new[] { ("確定", true, false), ("取消", false, true) };
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, null, items) { Owner = owner };
+        dlg.ShowDialog();
+        return dlg._clicked == 0 ? dlg._checks.Select(b => b.IsChecked == true).ToArray() : null;
     }
 
     /// <summary>讓使用者輸入一行文字；取消時傳回 null。</summary>

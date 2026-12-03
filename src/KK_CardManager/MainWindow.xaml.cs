@@ -328,7 +328,12 @@ public partial class MainWindow : Window
         var selected = CardList.SelectedItems.Cast<Card>().ToList();
         _view.Refresh();
         foreach (var c in selected.Where(_view.Contains)) CardList.SelectedItems.Add(c);
-        if (CardList.SelectedItems.Count > 0) CardList.ScrollIntoView(CardList.SelectedItems[0]);
+        // 等清單重新排版後再捲動；剛 Refresh 完虛擬化面板的狀態還是舊的，直接捲會丟例外
+        if (CardList.SelectedItems.Count > 0 && CardList.SelectedItems[0] is Card first)
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_view.Contains(first)) CardList.ScrollIntoView(first);
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
 
         if (_lib != null)
         {

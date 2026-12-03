@@ -42,10 +42,14 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        // InitializeComponent 設定 Slider 的 Minimum 時會把 Value 拉到 40 並觸發 ValueChanged，
+        // 先把存檔的大小記下來，免得被蓋掉
+        var thumbSize = _settings.ThumbnailSize;
         InitializeComponent();
         CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
-        ThumbSize = _settings.ThumbnailSize;
-        ThumbSlider.Value = ThumbSize;
+        Columns.Columns.CollectionChanged += Columns_CollectionChanged;
+        ThumbSlider.Value = thumbSize;
+        ThumbSize = _settings.ThumbnailSize = thumbSize;
         Card.NameMode = _settings.NameMode;
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
     }
@@ -116,10 +120,17 @@ public partial class MainWindow : Window
         _cards = new ObservableCollection<Card>(lib?.Cards ?? []);
         _view = (ListCollectionView)CollectionViewSource.GetDefaultView(_cards);
         _view.Filter = FilterCard;
-        _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         CardList.ItemsSource = _view;
 
+        // 先建欄位，才知道上次排序的欄位（最愛、tag 類別）這個區塊還有沒有
+        (_sortKey, _sortDesc) = (Section.SortKey, Section.SortDesc);
         BuildColumns();
+        if (!Columns.Columns.Any(c => c.Header is GridViewColumnHeader { Tag: string k } && k == _sortKey))
+        {
+            (_sortKey, _sortDesc) = ("imported", true);
+            UpdateHeaders();
+        }
+        _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         BuildPickers();
         BuildTree();
         RefreshView();
@@ -129,9 +140,59 @@ public partial class MainWindow : Window
             Dialog.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
     }
 
+    private bool _buildingColumns;
+
+    private string? ColumnKey(GridViewColumn c) =>
+        c == _thumbColumn ? "thumb" : (c.Header as GridViewColumnHeader)?.Tag as string;
+
+    /// <summary>使用者拖曳調整欄位順序時記下來。</summary>
+    private void Columns_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (_buildingColumns || e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Move) return;
+        Section.ColumnOrder = Columns.Columns.Select(ColumnKey).OfType<string>().ToList();
+    }
+
     private void BuildColumns()
     {
-        Columns.Columns.Clear();
+        _buildingColumns = true;
+        try
+        {
+            Columns.Columns.Clear();
+            AddColumns();
+            // 套用上次的寬度，並在使用者拉動時記下來（縮圖欄跟著縮圖大小，不記）
+            var widths = Section.ColumnWidths;
+            foreach (var col in Columns.Columns.Where(c => c != _thumbColumn))
+            {
+                if (ColumnKey(col) is not { } key) continue;
+                if (widths.TryGetValue(key, out var w)) col.Width = w;
+                ((System.ComponentModel.INotifyPropertyChanged)col).PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(GridViewColumn.Width) && !double.IsNaN(col.Width))
+                        widths[key] = col.Width;
+                };
+            }
+            // 依上次的順序排；新出現的欄位維持原本相對順序接在後面
+            var order = Section.ColumnOrder;
+            var sorted = Columns.Columns
+                .Select((c, i) => (c, i))
+                .OrderBy(x => order.IndexOf(ColumnKey(x.c) ?? "") is var p and >= 0 ? p : order.Count + x.i)
+                .Select(x => x.c)
+                .ToList();
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                int from = Columns.Columns.IndexOf(sorted[i]);
+                if (from != i) Columns.Columns.Move(from, i);
+            }
+        }
+        finally
+        {
+            _buildingColumns = false;
+        }
+        UpdateHeaders();
+    }
+
+    private void AddColumns()
+    {
         _thumbColumn = new GridViewColumn
         {
             CellTemplate = (DataTemplate)Resources["ThumbTemplate"],
@@ -153,7 +214,6 @@ public partial class MainWindow : Window
         AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
         foreach (var cat in _lib?.Categories ?? [])
             AddColumn("cat:" + cat.Name, cat.Name, new Binding($"[{cat.Name}]"), 170);
-        UpdateHeaders();
     }
 
     private void AddColumn(string key, string header, Binding binding, double width) =>
@@ -189,7 +249,7 @@ public partial class MainWindow : Window
     {
         var old = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
         var expanded = old.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
-        var selectedKey = _filter?.Key ?? "all";
+        var selectedKey = _filter?.Key ?? Section.LastFilter ?? "all";
         bool first = old.Count == 0;
 
         _filterRoots = _lib == null ? [] : FilterNode.Build(_lib);
@@ -197,8 +257,17 @@ public partial class MainWindow : Window
         foreach (var n in all)
             n.IsExpanded = expanded.Contains(n.Key) || (first && n.Key.StartsWith("cat:"));
 
-        _filter = all.FirstOrDefault(n => n.Key == selectedKey) ?? all.FirstOrDefault();
-        if (_filter != null) _filter.IsSelected = true;
+        if (FindNodePath(_filterRoots, selectedKey) is { } path)
+        {
+            foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+            _filter = path[^1];
+        }
+        else _filter = all.FirstOrDefault();
+        if (_filter != null)
+        {
+            _filter.IsSelected = true;
+            Section.LastFilter = _filter.Key;
+        }
         FilterTree.ItemsSource = _filterRoots;
         UpdateCounts();
     }
@@ -251,6 +320,7 @@ public partial class MainWindow : Window
         if (e.OriginalSource is not GridViewColumnHeader { Tag: string key } || _view == null) return;
         _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported";
         _sortKey = key;
+        (Section.SortKey, Section.SortDesc) = (_sortKey, _sortDesc);
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         UpdateHeaders();
     }
@@ -270,6 +340,7 @@ public partial class MainWindow : Window
         if (e.NewValue is FilterNode n && n != _filter)
         {
             _filter = n;
+            Section.LastFilter = n.Key;
             RefreshView();
         }
     }

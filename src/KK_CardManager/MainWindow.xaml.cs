@@ -444,6 +444,29 @@ public partial class MainWindow : Window
 
     private List<Card> SelectedCards => CardList.SelectedItems.Cast<Card>().ToList();
 
+    private double? _headerMarginRight;
+
+    /// <summary>
+    /// 欄位標題的可捲範圍比內容少一截，捲到最右邊時標題會停住、跟內容錯開；
+    /// 在標題右邊補上少掉的寬度，讓標題永遠能跟內容捲到同一個位置。
+    /// </summary>
+    private void CardList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (CardList.FindDescendant<GridViewHeaderRowPresenter>() is not { } header) return;
+        if (header.FindAncestor<ScrollViewer>() is not { } headerSv) return;
+        if (e.OriginalSource is not ScrollViewer main || main == headerSv) return;
+
+        var margin = header.Margin;
+        _headerMarginRight ??= margin.Right;
+        var added = margin.Right - _headerMarginRight.Value;
+        var missing = Math.Max(0, main.ScrollableWidth - (headerSv.ScrollableWidth - added));
+        if (Math.Abs(missing - added) < 0.5) return;
+
+        header.Margin = new Thickness(margin.Left, margin.Top, _headerMarginRight.Value + missing, margin.Bottom);
+        headerSv.UpdateLayout();
+        headerSv.ScrollToHorizontalOffset(main.HorizontalOffset);
+    }
+
     private void CardList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdatePickerValues();
@@ -987,13 +1010,24 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>按住 Shift 時滾輪改成左右捲動。</summary>
-    private void ShiftWheel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    /// <summary>滾輪一格捲動的距離（像素），跟一般瀏覽器差不多。</summary>
+    private const double WheelPixels = 100;
+
+    /// <summary>滾輪一格平滑捲動固定距離，不受列高影響；按住 Shift 時改成左右捲動。</summary>
+    private void Wheel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (Keyboard.Modifiers != ModifierKeys.Shift || sender is not DependencyObject d) return;
-        if (d.FindDescendant<ScrollViewer>() is not { } sv) return;
-        sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+        if (sender is not DependencyObject d || d.FindDescendant<ScrollViewer>() is not { } sv) return;
         e.Handled = true;
+
+        var delta = -e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine;
+        if (Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            SmoothScroller.ScrollHorizontallyBy(sv, delta);
+            return;
+        }
+
+        // 清單用 ScrollUnit="Pixel"、分類樹沒有虛擬化，兩者的捲動位置都是像素
+        SmoothScroller.ScrollBy(sv, delta);
     }
 
     private void SectionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

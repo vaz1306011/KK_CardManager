@@ -77,7 +77,7 @@
 
                 <TreeView x:Name="FilterTree" Margin="10,0,0,0" SelectedItemChanged="FilterTree_SelectedItemChanged"
                           PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
-                          PreviewMouseWheel="ShiftWheel_PreviewMouseWheel">
+                          PreviewMouseWheel="Wheel_PreviewMouseWheel">
                     <TreeView.ContextMenu>
                         <ContextMenu Opened="TreeMenu_Opened">
                             <MenuItem x:Name="ItemFavMenu" Click="ItemFav_Click" />
@@ -104,8 +104,10 @@
 
                 <ListView x:Name="CardList" Grid.Column="2" Margin="0,0,10,0" SelectionMode="Extended"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel"
                           SelectionChanged="CardList_SelectionChanged" MouseDoubleClick="CardList_MouseDoubleClick"
-                          PreviewMouseWheel="ShiftWheel_PreviewMouseWheel">
+                          ScrollViewer.ScrollChanged="CardList_ScrollChanged"
+                          PreviewMouseWheel="Wheel_PreviewMouseWheel">
                     <ListView.View>
                         <GridView x:Name="Columns">
                             <GridView.ColumnHeaderContextMenu>

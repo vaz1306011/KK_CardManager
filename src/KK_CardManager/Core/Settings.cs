@@ -60,6 +60,15 @@ public sealed class SectionConfig
         FavoriteFolder ?? (Key is "female" or "male" ? @"作者\#Fevorite" : "");
 }
 
+/// <summary>左側 tag 樹裡項目的排列方式。</summary>
+public enum TreeSortMode
+{
+    /// <summary>依名稱</summary>
+    Name,
+    /// <summary>依卡片數量（多的在前，一樣多再依名稱）</summary>
+    Count,
+}
+
 public enum NameMode
 {
     /// <summary>遊戲內名稱(檔案名稱)</summary>
@@ -84,6 +93,8 @@ public sealed class Settings
     public WindowPlacement? Window { get; set; }
 
     public NameMode NameMode { get; set; } = NameMode.Both;
+
+    public TreeSortMode TreeSortMode { get; set; } = TreeSortMode.Name;
 
     /// <summary>右鍵的「尋找相同作者 / 作品…」合併成一個二級選單；false 則每個類別各一項放在第一層。</summary>
     public bool NestFindMenu { get; set; }

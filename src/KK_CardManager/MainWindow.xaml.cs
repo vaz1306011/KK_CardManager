@@ -972,7 +972,7 @@ public partial class MainWindow : Window
     /// <summary>滾輪一格捲動的距離（像素），跟一般瀏覽器差不多。</summary>
     private const double WheelPixels = 100;
 
-    /// <summary>滾輪一格捲固定距離，不受列高影響；按住 Shift 時改成左右捲動。</summary>
+    /// <summary>滾輪一格平滑捲動固定距離，不受列高影響；按住 Shift 時改成左右捲動。</summary>
     private void Wheel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not DependencyObject d || d.FindDescendant<ScrollViewer>() is not { } sv) return;
@@ -985,7 +985,7 @@ public partial class MainWindow : Window
         }
 
         // 清單用 ScrollUnit="Pixel"、分類樹沒有虛擬化，兩者的捲動位置都是像素
-        sv.ScrollToVerticalOffset(sv.VerticalOffset - e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine);
+        SmoothScroller.ScrollBy(sv, -e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine);
     }
 
     private void SectionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -52,6 +52,29 @@ public sealed class Card : INotifyPropertyChanged
     /// <summary>類型欄：角色卡顯示 KK 或 KKS。</summary>
     public string GameText => IsSunshine ? "KKS" : "KK";
 
+    private IReadOnlyList<string>? _missingMods;
+
+    /// <summary>卡片用到、但遊戲 mods 資料夾裡沒有的模組 GUID；還沒檢查時為 null。</summary>
+    public IReadOnlyList<string>? MissingMods
+    {
+        get => _missingMods;
+        internal set
+        {
+            _missingMods = value;
+            OnPropertyChanged(nameof(MissingMods));
+            OnPropertyChanged(nameof(ModStatusText));
+            OnPropertyChanged(nameof(MissingModsTip));
+            OnPropertyChanged(nameof(HasMissingMods));
+        }
+    }
+
+    public bool HasMissingMods => _missingMods is { Count: > 0 };
+
+    /// <summary>模組欄：還沒檢查時空白。</summary>
+    public string ModStatusText => _missingMods == null ? "" : _missingMods.Count == 0 ? "完整" : $"缺少 {_missingMods.Count} 個";
+
+    public string? MissingModsTip => HasMissingMods ? "缺少的模組：\n" + string.Join("\n", _missingMods!) : null;
+
     /// <summary>名稱欄的顯示方式，所有卡片共用。</summary>
     public static NameMode NameMode { get; set; } = NameMode.Both;
 

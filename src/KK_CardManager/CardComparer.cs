@@ -27,6 +27,7 @@ public sealed partial class CardComparer(string key, bool descending) : ICompare
                 "name" => StrCmpLogicalW(a.DisplayName, b.DisplayName),
                 "fav" => a.IsFavorite.CompareTo(b.IsFavorite),
                 "game" => a.IsSunshine.CompareTo(b.IsSunshine),
+                "mods" => (a.MissingMods?.Count ?? -1).CompareTo(b.MissingMods?.Count ?? -1),
                 "size" => a.Size.CompareTo(b.Size),
                 "modified" => a.Modified.CompareTo(b.Modified),
                 "imported" => a.Imported.CompareTo(b.Imported),

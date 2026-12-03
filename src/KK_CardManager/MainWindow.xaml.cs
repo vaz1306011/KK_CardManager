@@ -1153,7 +1153,7 @@ public partial class MainWindow : Window
 
     private void OpenUrl(string? url)
     {
-        if (url == null) return;
+        if (url == null || !SiteUrl.IsWebUrl(url)) return;
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

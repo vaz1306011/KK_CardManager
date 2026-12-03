@@ -28,29 +28,46 @@ public static partial class SiteUrl
         return null;
     }
 
-    /// <summary>讀取存好的網址；沒有存過為 null，手動清除過為空字串。</summary>
+    /// <summary>
+    /// 讀取存好的網址；沒有存過為 null，手動清除過為空字串。
+    /// 內容不是 http / https 網址時當作沒有存過，避免把其他東西交給系統開啟。
+    /// </summary>
     public static string? Read(string path)
     {
+        string text;
         try
         {
             using var fs = new FileStream(path + Stream, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(fs, Encoding.UTF8);
-            return reader.ReadToEnd().Trim();
+            text = reader.ReadToEnd().Trim();
         }
         catch (Exception)
         {
             return null;
         }
+        return text.Length == 0 || IsWebUrl(text) ? text : null;
     }
 
-    /// <summary>寫入網址（空字串代表清除），不改動檔案 / 資料夾的修改時間。</summary>
+    /// <summary>是不是 http / https 的完整網址。</summary>
+    public static bool IsWebUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    /// <summary>寫入網址（空字串代表清除），不改動檔案 / 資料夾的修改時間；唯讀的檔案寫完會設回唯讀。</summary>
     public static void Write(string path, string url)
     {
-        bool isDir = Directory.Exists(path);
-        var time = isDir ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path);
-        File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
-        if (isDir) Directory.SetLastWriteTimeUtc(path, time);
-        else File.SetLastWriteTimeUtc(path, time);
+        if (Directory.Exists(path))
+        {
+            var dirTime = Directory.GetLastWriteTimeUtc(path);
+            File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
+            Directory.SetLastWriteTimeUtc(path, dirTime);
+            return;
+        }
+        FileUtil.WithWritable(path, () =>
+        {
+            var time = File.GetLastWriteTimeUtc(path);
+            File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, time);
+        });
     }
 
     /// <summary>
@@ -62,7 +79,7 @@ public static partial class SiteUrl
         var s = input.Trim();
         if (s.Length == 0) return "";
         if (!s.Contains("://")) s = "https://" + s;
-        if (!Uri.TryCreate(s, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        if (!IsWebUrl(s))
             throw new InvalidOperationException("只能輸入 http 或 https 網址");
         return s;
     }

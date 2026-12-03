@@ -192,7 +192,7 @@ public partial class MainWindow : Window
     {
         var old = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
         var expanded = old.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
-        var selectedKey = _filter?.Key ?? "all";
+        var selectedKey = _filter?.Key ?? Section.LastFilter ?? "all";
         bool first = old.Count == 0;
 
         _filterRoots = _lib == null ? [] : FilterNode.Build(_lib);
@@ -200,8 +200,17 @@ public partial class MainWindow : Window
         foreach (var n in all)
             n.IsExpanded = expanded.Contains(n.Key) || (first && n.Key.StartsWith("cat:"));
 
-        _filter = all.FirstOrDefault(n => n.Key == selectedKey) ?? all.FirstOrDefault();
-        if (_filter != null) _filter.IsSelected = true;
+        if (FindNodePath(_filterRoots, selectedKey) is { } path)
+        {
+            foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+            _filter = path[^1];
+        }
+        else _filter = all.FirstOrDefault();
+        if (_filter != null)
+        {
+            _filter.IsSelected = true;
+            Section.LastFilter = _filter.Key;
+        }
         FilterTree.ItemsSource = _filterRoots;
         UpdateCounts();
     }
@@ -273,6 +282,7 @@ public partial class MainWindow : Window
         if (e.NewValue is FilterNode n && n != _filter)
         {
             _filter = n;
+            Section.LastFilter = n.Key;
             RefreshView();
         }
     }

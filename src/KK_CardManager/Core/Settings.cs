@@ -37,6 +37,9 @@ public sealed class SectionConfig
     /// </summary>
     public string? FavoriteFolder { get; set; }
 
+    /// <summary>上次離開時左側選取的節點，重開或切回這個區塊時還原。</summary>
+    public string? LastFilter { get; set; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string EffectiveFavoriteFolder =>
         FavoriteFolder ?? (Key is "female" or "male" ? @"作者\#Fevorite" : "");

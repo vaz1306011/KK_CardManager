@@ -978,14 +978,15 @@ public partial class MainWindow : Window
         if (sender is not DependencyObject d || d.FindDescendant<ScrollViewer>() is not { } sv) return;
         e.Handled = true;
 
+        var delta = -e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine;
         if (Keyboard.Modifiers == ModifierKeys.Shift)
         {
-            sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+            SmoothScroller.ScrollHorizontallyBy(sv, delta);
             return;
         }
 
         // 清單用 ScrollUnit="Pixel"、分類樹沒有虛擬化，兩者的捲動位置都是像素
-        SmoothScroller.ScrollBy(sv, -e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine);
+        SmoothScroller.ScrollBy(sv, delta);
     }
 
     private void SectionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

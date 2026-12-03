@@ -80,7 +80,7 @@
 
                 <DockPanel Margin="10,0,0,0">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                        <ComboBox x:Name="TreeSortBox" DockPanel.Dock="Right" Margin="6,0,0,0"
+                        <ComboBox x:Name="TreeSortBox" DockPanel.Dock="Left" Margin="0,0,6,0"
                                   ToolTip="tag 樹排序方式" SelectionChanged="TreeSortBox_SelectionChanged">
                             <ComboBoxItem Content="名稱" />
                             <ComboBoxItem Content="數量" />

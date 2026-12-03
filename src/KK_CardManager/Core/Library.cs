@@ -22,6 +22,9 @@ public sealed class Library
 
     private readonly Dictionary<FileKey, Card> _byKey = [];
 
+    /// <summary>沒有其他位置、被自動放回未分類資料夾的卡（不是使用者手動移入的）。</summary>
+    private readonly HashSet<FileKey> _autoInbox = [];
+
     /// <summary>最愛項目 → 最愛資料夾裡對應的 junction。</summary>
     private readonly Dictionary<(string Cat, string Item), string> _favoriteItems = new(ItemKeyComparer.Instance);
 
@@ -219,6 +222,11 @@ public sealed class Library
             var inbox = FileUtil.FreePath(InboxDir, card.FileName);
             HardLink.Create(inbox, card.Paths[0]);
             card.Paths.Add(inbox);
+            _autoInbox.Add(card.Key);
+        }
+        else if (remove.Any(IsInboxLink))
+        {
+            _autoInbox.Remove(card.Key);
         }
         foreach (var p in remove)
         {
@@ -227,6 +235,18 @@ public sealed class Library
                 restore: () => card.Paths.FirstOrDefault(x => !string.Equals(x, p, StringComparison.OrdinalIgnoreCase)));
             card.Paths.Remove(p);
         }
+    }
+
+    /// <summary>
+    /// 卡片因為拿掉最後一個位置而被自動放回未分類資料夾後，又加上了 tag 或最愛時，
+    /// 把自動放的那份拿掉（例如在 tag 選單先取消舊作者、再勾新作者）。手動移入的不動。
+    /// </summary>
+    private void DropAutoInbox(Card card)
+    {
+        if (!_autoInbox.Contains(card.Key)) return;
+        var links = card.Paths.Where(IsInboxLink).ToList();
+        if (links.Count < card.Paths.Count) RemoveLinks(card, links);
+        _autoInbox.Remove(card.Key);
     }
 
     /// <summary>在資料夾建立卡片的硬連結（已經有就沿用），回傳路徑。</summary>
@@ -274,6 +294,7 @@ public sealed class Library
         item = FileUtil.CheckItemPath(item);
         LinkInto(card, Path.Combine(CategoryDir(cat), item));
         AddItem(cat, item);
+        DropAutoInbox(card);
         RebuildTags(card);
     }
 
@@ -440,6 +461,8 @@ public sealed class Library
     /// </summary>
     public void SetInTest(Card card, bool inTest)
     {
+        // 手動移入 / 移出後就是使用者的決定，之後加 tag 不會自動拿掉
+        _autoInbox.Remove(card.Key);
         if (inTest)
         {
             LinkInto(card, InboxDir);
@@ -465,6 +488,7 @@ public sealed class Library
         if (favorite)
         {
             LinkInto(card, FavoriteDir);
+            DropAutoInbox(card);
         }
         else
         {

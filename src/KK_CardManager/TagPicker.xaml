@@ -16,11 +16,29 @@
                 BorderThickness="1" CornerRadius="6" Padding="8" Width="320">
             <DockPanel>
                 <TextBox x:Name="FilterBox" DockPanel.Dock="Top" Margin="0,0,0,6"
-                         TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown" />
+                         TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown"
+                         ToolTip="點項目或按 Enter 勾選 / 取消，可以勾多個；Esc 或點外面關閉" />
                 <Button x:Name="AddButton" DockPanel.Dock="Bottom" HorizontalAlignment="Stretch" Margin="0,6,0,0"
                         Click="AddButton_Click" />
                 <ListBox x:Name="List" MaxHeight="380" MouseLeftButtonUp="List_MouseLeftButtonUp"
-                         KeyDown="List_KeyDown" />
+                         KeyDown="List_KeyDown">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="Check" IsThreeState="True" IsChecked="{Binding IsChecked, Mode=OneWay}"
+                                          IsHitTestVisible="False" Focusable="False" MinWidth="0" Margin="0,0,4,0"
+                                          VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Display}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <!-- 「（無）」不是項目，不顯示勾選框但保留位置對齊 -->
+                                <DataTrigger Binding="{Binding IsNone}" Value="True">
+                                    <Setter TargetName="Check" Property="Visibility" Value="Hidden" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </DockPanel>
         </Border>
     </Grid>

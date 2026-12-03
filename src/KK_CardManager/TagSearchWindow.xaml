@@ -13,7 +13,7 @@
 
         <!-- 目前的 tag 與要加上的 tag，點一下可以拿掉 -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock x:Name="CheckedHint" Text="目前沒有 tag。搜尋後按 Tab 加到這裡，每個分類一個；按 Enter 直接套用"
+            <TextBlock x:Name="CheckedHint" Text="目前沒有 tag。搜尋後按 Tab 加到這裡，同一個分類可以有多個；按 Enter 直接套用"
                        TextWrapping="Wrap" Opacity="0.5" />
             <ItemsControl x:Name="CheckedBar">
                 <ItemsControl.ItemsPanel>
@@ -47,7 +47,7 @@
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal">
-                        <CheckBox IsChecked="{Binding IsChecked, Mode=OneWay}" IsHitTestVisible="False" Focusable="False"
+                        <CheckBox IsThreeState="True" IsChecked="{Binding IsChecked, Mode=OneWay}" IsHitTestVisible="False" Focusable="False"
                                   MinWidth="0" Margin="0,0,4,0" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding Category}" Opacity="0.6" MinWidth="56" Margin="0,0,10,0"
                                    VerticalAlignment="Center" />

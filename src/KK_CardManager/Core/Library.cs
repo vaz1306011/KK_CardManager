@@ -160,6 +160,8 @@ public sealed class Library
             if (!tags.TryGetValue(cat.Name, out var list)) tags[cat.Name] = list = [];
             if (!list.Contains(item, StringComparer.OrdinalIgnoreCase)) list.Add(item);
         }
+        // 固定順序，清單欄位與多張卡的比較才不會因為檔案位置的順序不同而不一樣
+        foreach (var list in tags.Values) list.Sort(StringComparer.CurrentCultureIgnoreCase);
         card.SetTags(tags, card.Paths.Any(IsFavoriteLink), card.Paths.Any(IsInboxLink));
     }
 
@@ -223,22 +225,27 @@ public sealed class Library
 
     #region tag
 
-    /// <summary>
-    /// 設定卡片在某類別的項目（null 代表拿掉）。先建新連結再刪舊的，任何時候都至少留著一份檔案。
-    /// </summary>
-    public void SetTag(Card card, CategoryConfig cat, string? item)
+    /// <summary>幫卡片加上某類別的一個項目（已經有就不動），同一類別可以有多個項目。</summary>
+    public void AddTag(Card card, CategoryConfig cat, string item)
     {
-        var oldLinks = card.Paths.Where(p => Classify(p)?.Cat == cat).ToList();
-        string? keep = null;
+        item = FileUtil.CheckItemPath(item);
+        LinkInto(card, Path.Combine(CategoryDir(cat), item));
+        AddItem(cat, item);
+        RebuildTags(card);
+    }
 
-        if (item != null)
-        {
-            item = FileUtil.CheckItemPath(item);
-            keep = LinkInto(card, Path.Combine(CategoryDir(cat), item));
-            AddItem(cat, item);
-        }
+    /// <summary>拿掉卡片在某類別的一個項目；拿掉後沒有其他位置時放回未分類資料夾。</summary>
+    public void RemoveTag(Card card, CategoryConfig cat, string item)
+    {
+        RemoveLinks(card, card.Paths.Where(p => Classify(p) is var (c, i) && c == cat
+            && string.Equals(i, item, StringComparison.OrdinalIgnoreCase)).ToList());
+        RebuildTags(card);
+    }
 
-        RemoveLinks(card, oldLinks.Where(p => p != keep).ToList());
+    /// <summary>拿掉卡片在某類別的所有項目。</summary>
+    public void ClearTags(Card card, CategoryConfig cat)
+    {
+        RemoveLinks(card, card.Paths.Where(p => Classify(p)?.Cat == cat).ToList());
         RebuildTags(card);
     }
 

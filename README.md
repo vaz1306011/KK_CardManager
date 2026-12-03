@@ -36,7 +36,7 @@ The folder structure itself is the tag data. There is no separate database, so t
   - Open / edit its website
 - Websites of character cards are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
   - The URL is stored in an NTFS alternate data stream of the file, so the card content isn't changed and the URL follows the card through renames, moves and hard links
-- Drop cards or folders to import them: if an identical card already exists it is selected instead; new cards go to the unsorted folder
+- Drop cards or folders to import them: if an identical card already exists it is selected instead; new cards go to the unsorted folder, and are also added to the item (or the favorite cards) currently selected on the left
 - Category settings: adding a category creates a folder with the same name in the game folder
 - Sections: female characters, male characters, scenes, coordinates (outfits)
 - Deleting a card moves all of its locations to the Recycle Bin

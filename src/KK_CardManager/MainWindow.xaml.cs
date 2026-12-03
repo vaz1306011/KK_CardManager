@@ -1087,8 +1087,13 @@ public partial class MainWindow : Window
         IsEnabled = true;
         if (lib != _lib) return;
 
-        foreach (var (card, isNew) in results.Where(r => r.IsNew)) _cards.Add(card);
+        var newCards = results.Where(r => r.IsNew).Select(r => r.Card).Distinct().ToList();
+        foreach (var card in newCards) _cards.Add(card);
         UpdateCounts();
+
+        // 新卡直接加到目前瀏覽的項目（或最愛卡片）裡
+        var target = _filter;
+        bool addedToTarget = target != null && newCards.Count > 0 && AddCardsToNode(target, newCards);
 
         // 匯入的卡如果被目前的篩選擋住，就切回全部
         var imported = results.Select(r => r.Card).Distinct().ToList();
@@ -1107,10 +1112,27 @@ public partial class MainWindow : Window
 
         int added = results.Count(r => r.IsNew);
         var msg = $"匯入 {added} 張";
+        if (addedToTarget) msg += $"（已加入「{target!.Label}」）";
         if (results.Count - added > 0) msg += $"，{results.Count - added} 張已經在收藏裡（已選取）";
         StatusText.Text = msg;
         if (skipped.Count > 0)
             Dialog.Show(this, msg + $"，略過 {skipped.Count} 個檔案：\n" + string.Join("\n", skipped.Take(20)), Title);
+    }
+
+    /// <summary>節點是否能直接把卡片加進去：項目節點加上該項目的 tag，「最愛卡片」設為最愛。</summary>
+    private bool CanAddCardsToNode(FilterNode node) =>
+        _lib != null && (node is { Category: not null, Item: not null } || (node.Key == "fav" && _lib.FavoriteDir != null));
+
+    /// <summary>把卡片加到節點代表的項目或最愛卡片裡；節點不能加卡時回傳 false。</summary>
+    private bool AddCardsToNode(FilterNode node, List<Card> cards)
+    {
+        if (!CanAddCardsToNode(node) || cards.Count == 0) return false;
+        var lib = _lib!;
+        if (node is { Category: { } cat, Item: { } item })
+            ChangeTags(cat, cards, c => lib.AddTag(c, cat, item), true);
+        else
+            SetCardFavorite(cards, true);
+        return true;
     }
 
     #endregion

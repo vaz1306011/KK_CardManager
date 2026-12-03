@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     private void SaveSettings()
     {
         try { _settings.Save(); }
-        catch (Exception ex) { MessageBox.Show(this, "無法儲存設定：" + ex.Message, Title); }
+        catch (Exception ex) { Dialog.Show(this, "無法儲存設定：" + ex.Message, Title); }
     }
 
     #region 載入
@@ -126,7 +126,7 @@ public partial class MainWindow : Window
 
         foreach (var c in _cards.Where(c => selectedKeys.Contains(c.Key))) CardList.SelectedItems.Add(c);
         if (lib is { Errors.Count: > 0 })
-            MessageBox.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
+            Dialog.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
     }
 
     private void BuildColumns()
@@ -320,7 +320,7 @@ public partial class MainWindow : Window
         if (multi.Count > 0)
         {
             var sample = string.Join("\n", multi.Take(5).Select(c => $"{c.FileName}：{c[cat.Name]}"));
-            var r = MessageBox.Show(this,
+            var r = Dialog.Show(this,
                 $"有 {multi.Count} 張卡在「{cat.Name}」裡有多個項目，設定後只會留下{(item == null ? "未分類" : $"「{item}」")}：\n\n{sample}\n\n確定要繼續嗎？",
                 Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning);
             if (r != MessageBoxResult.OK) return;
@@ -347,7 +347,7 @@ public partial class MainWindow : Window
         UpdatePickerValues();
 
         if (errors.Count > 0)
-            MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+            Dialog.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }
 
     #endregion
@@ -477,7 +477,7 @@ public partial class MainWindow : Window
         UpdateCounts();
         RefreshView();
         if (errors.Count > 0)
-            MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+            Dialog.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }
 
     private void CardFav_Click(object sender, RoutedEventArgs e) => ToggleSelectedFavorite();
@@ -527,19 +527,19 @@ public partial class MainWindow : Window
         if (_lib.IsFavoriteItem(cat.Name, item))
             msg += "\n它目前是最愛項目，最愛資料夾裡的 junction 也會一起刪除。";
         msg += "\n\n最後會刪除這個資料夾。";
-        if (MessageBox.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+        if (Dialog.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
             return;
 
         try
         {
             var leftover = _lib.DeleteItem(cat, item);
             if (leftover.Count > 0)
-                MessageBox.Show(this,
+                Dialog.Show(this,
                     "資料夾裡還有其他檔案，所以保留了資料夾：\n" + string.Join("\n", leftover.Take(20)), Title);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "刪除失敗：" + ex.Message, Title);
+            Dialog.Show(this, "刪除失敗：" + ex.Message, Title);
         }
         BuildPickers();
         BuildTree();
@@ -555,7 +555,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, Title);
+            Dialog.Show(this, ex.Message, Title);
         }
         BuildPickers();
         BuildTree();
@@ -642,7 +642,7 @@ public partial class MainWindow : Window
         if (results.Count - added > 0) msg += $"，{results.Count - added} 張已經在收藏裡（已選取）";
         StatusText.Text = msg;
         if (skipped.Count > 0)
-            MessageBox.Show(this, msg + $"，略過 {skipped.Count} 個檔案：\n" + string.Join("\n", skipped.Take(20)), Title);
+            Dialog.Show(this, msg + $"，略過 {skipped.Count} 個檔案：\n" + string.Join("\n", skipped.Take(20)), Title);
     }
 
     #endregion
@@ -757,7 +757,7 @@ public partial class MainWindow : Window
     {
         var cards = SelectedCards;
         if (_lib == null || cards.Count == 0) return;
-        var r = MessageBox.Show(this,
+        var r = Dialog.Show(this,
             $"要把 {cards.Count} 張卡片（包含作者、作品等所有位置的連結）移到資源回收筒嗎？",
             Title, MessageBoxButton.OKCancel, MessageBoxImage.Question);
         if (r != MessageBoxResult.OK) return;
@@ -778,7 +778,7 @@ public partial class MainWindow : Window
         UpdateCounts();
         RefreshView();
         if (errors.Count > 0)
-            MessageBox.Show(this, "部分卡片刪除失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+            Dialog.Show(this, "部分卡片刪除失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -847,7 +847,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog(this) != true) return;
         if (!Directory.Exists(Path.Combine(dlg.FolderName, "UserData")))
         {
-            MessageBox.Show(this, "這個資料夾裡沒有 UserData，請選擇遊戲的根目錄。", Title);
+            Dialog.Show(this, "這個資料夾裡沒有 UserData，請選擇遊戲的根目錄。", Title);
             return;
         }
         _settings.GameRoot = dlg.FolderName;

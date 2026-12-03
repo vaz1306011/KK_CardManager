@@ -372,6 +372,87 @@ public partial class MainWindow : Window
         var test = _lib?.Section.InboxFolder ?? "temp";
         CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
         CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
+
+        if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
+    }
+
+    private const string FindMenuTag = "find";
+
+    /// <summary>
+    /// 在右鍵選單最上面加入「尋找相同作者 / 作品…」，依類別產生。
+    /// 設定可選擇全部放在第一層，或合併成一個「尋找相同」二級選單。
+    /// </summary>
+    private void BuildFindMenu(ContextMenu menu, Card? card)
+    {
+        foreach (var old in menu.Items.OfType<FrameworkElement>().Where(i => Equals(i.Tag, FindMenuTag)).ToList())
+            menu.Items.Remove(old);
+        if (_lib == null || card == null || _lib.Categories.Count == 0) return;
+
+        var entries = new List<MenuItem>();
+        foreach (var cat in _lib.Categories)
+        {
+            var tags = card.TagsOf(cat.Name);
+            if (tags.Count == 0)
+            {
+                entries.Add(new MenuItem { Header = $"{cat.Name}（未設定）", IsEnabled = false });
+                continue;
+            }
+            foreach (var t in tags)
+            {
+                var (c, item) = (cat, t);
+                var mi = new MenuItem { Header = $"{cat.Name}「{t.Replace('\\', '/')}」" };
+                mi.Click += (_, _) => FindItem(c, item);
+                entries.Add(mi);
+            }
+        }
+
+        var items = new List<FrameworkElement>();
+        if (_settings.NestFindMenu)
+        {
+            var parent = new MenuItem { Header = "尋找相同" };
+            foreach (var en in entries) parent.Items.Add(en);
+            items.Add(parent);
+        }
+        else
+        {
+            foreach (var en in entries)
+            {
+                en.Header = "尋找相同" + en.Header;
+                items.Add(en);
+            }
+        }
+        items.Add(new Separator());
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            items[i].Tag = FindMenuTag;
+            menu.Items.Insert(i, items[i]);
+        }
+    }
+
+    /// <summary>左側切到該項目，清單只顯示同一個作者 / 作品的卡。</summary>
+    private void FindItem(CategoryConfig cat, string item)
+    {
+        var key = $"item:{cat.Name}:{item}";
+        var path = FindNodePath(_filterRoots, key);
+        if (path == null) return;
+        foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+        SearchBox.Text = "";
+        path[^1].IsSelected = true;
+    }
+
+    private static List<FilterNode>? FindNodePath(IEnumerable<FilterNode> nodes, string key)
+    {
+        foreach (var n in nodes)
+        {
+            if (n.Key == key) return [n];
+            if (FindNodePath(n.Children, key) is { } sub)
+            {
+                sub.Insert(0, n);
+                return sub;
+            }
+        }
+        return null;
     }
 
     private void CardTest_Click(object sender, RoutedEventArgs e) => ToggleSelectedTest();
@@ -776,7 +857,7 @@ public partial class MainWindow : Window
 
     private void Categories_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new CategoryWindow(Section, _lib?.Root) { Owner = this };
+        var dlg = new CategoryWindow(_settings, Section, _lib?.Root) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         SaveSettings();
         _ = LoadSectionAsync();

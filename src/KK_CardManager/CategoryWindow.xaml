@@ -1,7 +1,7 @@
 <Window x:Class="KK_CardManager.CategoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="類別設定" Height="460" Width="560" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
+        Title="類別設定" Height="500" Width="660" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
     <DockPanel Margin="12">
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" Opacity="0.85">
             每個類別對應遊戲資料夾裡的一個資料夾，裡面的子資料夾就是這個類別的項目。
@@ -19,6 +19,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock Text="測試資料夾" VerticalAlignment="Center" Margin="0,0,8,4" />
                 <TextBox x:Name="InboxBox" Grid.Column="1" Margin="0,0,0,4"
@@ -26,8 +27,11 @@
                 <TextBlock Grid.Row="1" Text="最愛資料夾" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <TextBox x:Name="FavoriteBox" Grid.Row="1" Grid.Column="1"
                          ToolTip="裡面的卡片是最愛卡片，指向項目資料夾的 junction 是最愛項目（例如最愛作者）。留空代表不使用" />
+                <CheckBox x:Name="NestFindBox" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
+                          Content="右鍵的「尋找相同作者 / 作品」合併到「尋找相同」二級選單"
+                          ToolTip="不勾選時每個類別各一項，直接放在右鍵選單第一層" />
             </Grid>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
                 <Button Content="確定" Width="80" Margin="0,0,6,0" IsDefault="True" Click="Ok_Click" />
                 <Button Content="取消" Width="80" IsCancel="True" />
             </StackPanel>

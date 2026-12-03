@@ -434,6 +434,13 @@ public partial class MainWindow : Window
 
     private int _modCheckVersion;
 
+    /// <summary>已安裝的模組可能變了（例如在模組檢查視窗按了重新整理），「模組」欄全部重新檢查。</summary>
+    private void RecheckModColumn()
+    {
+        foreach (var c in _cards) c.MissingMods = null;
+        StartModCheck();
+    }
+
     /// <summary>
     /// 在背景檢查還沒檢查過的卡缺少哪些模組，結果顯示在「模組」欄；欄位隱藏時不檢查（要讀完整張卡，很花時間）。
     /// 已安裝的模組每次重新讀取區塊時重新掃描，所以裝了模組後按重新整理就會更新。
@@ -1513,20 +1520,16 @@ public partial class MainWindow : Window
         StatusText.Text = "掃描模組中…";
         try
         {
-            var (used, installedCount) = await Task.Run(() =>
-            {
-                var installed = ModIndex.Scan(gameRoot, progress);
-                ((IProgress<string>)progress).Report("讀取卡片中…");
-                var usages = cards.Select(c => (c, CardMods.Read(c.Paths[0]))).ToList();
-                return (ModChecker.Check(usages, installed), installed.Count);
-            });
+            var (used, installedCount) = await Task.Run(() => ModCheckWindow.Check(cards, gameRoot, progress));
             UpdateStatus();
             if (used.Count == 0)
             {
                 Dialog.Show(this, $"檢查了 {cards.Count} 張卡，都沒有用到模組。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            new ModCheckWindow(used, cards.Count, installedCount) { Owner = this }.Show();
+            var win = new ModCheckWindow(cards, gameRoot, used, installedCount) { Owner = this };
+            win.Refreshed += RecheckModColumn;
+            win.Show();
         }
         catch (Exception ex)
         {

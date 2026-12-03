@@ -9,24 +9,80 @@ namespace KK_CardManager;
 /// <summary>列出選取的卡片用到的模組：缺少的排在前面，其餘是已安裝的依賴模組。</summary>
 public partial class ModCheckWindow : Window
 {
-    private readonly IReadOnlyList<UsedMod> _mods;
+    private readonly List<Card> _cards;
+    private readonly string _gameRoot;
+    private IReadOnlyList<UsedMod> _mods = [];
 
-    public ModCheckWindow(IReadOnlyList<UsedMod> mods, int cardCount, int installedCount)
+    /// <summary>重新整理後通知主視窗：已安裝的模組可能變了，清單的「模組」欄也要重新檢查。</summary>
+    public event Action? Refreshed;
+
+    public ModCheckWindow(List<Card> cards, string gameRoot, IReadOnlyList<UsedMod> mods, int installedCount)
     {
         InitializeComponent();
         DialogWindow.HideMinMaxButtons(this);
+        _cards = cards;
+        _gameRoot = gameRoot;
+        List.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, (_, _) => CopySelected()));
+        SetResult(mods, installedCount, firstTime: true);
+    }
+
+    /// <summary>掃描 mods 資料夾，比對卡片用到的模組（在背景執行緒呼叫）。</summary>
+    public static (List<UsedMod> Used, int InstalledCount) Check(List<Card> cards, string gameRoot, IProgress<string>? progress = null)
+    {
+        var installed = ModIndex.Scan(gameRoot, progress);
+        progress?.Report("讀取卡片中…");
+        var usages = cards.Select(c => (c, CardMods.Read(c.Paths[0]))).ToList();
+        return (ModChecker.Check(usages, installed), installed.Count);
+    }
+
+    private void SetResult(IReadOnlyList<UsedMod> mods, int installedCount, bool firstTime)
+    {
         _mods = mods;
         var missing = mods.Where(m => m.IsMissing).ToList();
         int affected = missing.SelectMany(m => m.Cards).Distinct().Count();
-        SummaryText.Text = $"檢查了 {cardCount} 張卡，用到 {mods.Count} 個模組（遊戲裡共安裝 {installedCount} 個）：" +
-                           (missing.Count == 0
-                               ? "沒有缺少模組。"
-                               : $"缺少 {missing.Count} 個，影響 {affected} 張卡；已安裝 {mods.Count - missing.Count} 個。");
-        // 有缺的時候預設只看缺少的
-        MissingOnlyBox.IsChecked = missing.Count > 0;
+        SummaryText.Text = $"檢查了 {_cards.Count} 張卡，用到 {mods.Count} 個模組（遊戲裡共安裝 {installedCount} 個）：" +
+                           (mods.Count == 0 ? "沒有用到模組。"
+                               : missing.Count == 0
+                                   ? "沒有缺少模組。"
+                                   : $"缺少 {missing.Count} 個，影響 {affected} 張卡；已安裝 {mods.Count - missing.Count} 個。");
+        // 有缺的時候預設只看缺少的；重新整理時保留使用者的選擇，缺少的都補齊了才改成看全部
+        if (firstTime || missing.Count == 0) MissingOnlyBox.IsChecked = missing.Count > 0;
         MissingOnlyBox.IsEnabled = missing.Count > 0;
         UpdateList();
-        List.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, (_, _) => CopySelected()));
+    }
+
+    private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        if (!RefreshButton.IsEnabled) return;
+        RefreshButton.IsEnabled = false;
+        var summary = SummaryText.Text;
+        var progress = new Progress<string>(s => SummaryText.Text = s);
+        SummaryText.Text = "掃描模組中…";
+        var (cards, gameRoot) = (_cards.Where(c => c.Paths.Count > 0).ToList(), _gameRoot);
+        try
+        {
+            var (used, installedCount) = await Task.Run(() => Check(cards, gameRoot, progress));
+            SetResult(used, installedCount, firstTime: false);
+            Refreshed?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = summary;
+            Dialog.Show(this, "檢查模組失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            RefreshButton.IsEnabled = true;
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.F5) return;
+        e.Handled = true;
+        _ = RefreshAsync();
     }
 
     private void UpdateList() =>

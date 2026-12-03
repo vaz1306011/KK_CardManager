@@ -444,6 +444,29 @@ public partial class MainWindow : Window
 
     private List<Card> SelectedCards => CardList.SelectedItems.Cast<Card>().ToList();
 
+    private double? _headerMarginRight;
+
+    /// <summary>
+    /// 欄位標題的可捲範圍比內容少一截，捲到最右邊時標題會停住、跟內容錯開；
+    /// 在標題右邊補上少掉的寬度，讓標題永遠能跟內容捲到同一個位置。
+    /// </summary>
+    private void CardList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (CardList.FindDescendant<GridViewHeaderRowPresenter>() is not { } header) return;
+        if (header.FindAncestor<ScrollViewer>() is not { } headerSv) return;
+        if (e.OriginalSource is not ScrollViewer main || main == headerSv) return;
+
+        var margin = header.Margin;
+        _headerMarginRight ??= margin.Right;
+        var added = margin.Right - _headerMarginRight.Value;
+        var missing = Math.Max(0, main.ScrollableWidth - (headerSv.ScrollableWidth - added));
+        if (Math.Abs(missing - added) < 0.5) return;
+
+        header.Margin = new Thickness(margin.Left, margin.Top, _headerMarginRight.Value + missing, margin.Bottom);
+        headerSv.UpdateLayout();
+        headerSv.ScrollToHorizontalOffset(main.HorizontalOffset);
+    }
+
     private void CardList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdatePickerValues();

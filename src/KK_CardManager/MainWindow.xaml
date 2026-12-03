@@ -106,6 +106,7 @@
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Pixel"
                           SelectionChanged="CardList_SelectionChanged" MouseDoubleClick="CardList_MouseDoubleClick"
+                          ScrollViewer.ScrollChanged="CardList_ScrollChanged"
                           PreviewMouseWheel="Wheel_PreviewMouseWheel">
                     <ListView.View>
                         <GridView x:Name="Columns">

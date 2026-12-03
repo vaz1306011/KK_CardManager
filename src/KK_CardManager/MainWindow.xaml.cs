@@ -472,13 +472,14 @@ public partial class MainWindow : Window
         SetTag(_lib.Categories.First(c => c.Name == picker.Category), item);
     }
 
-    /// <summary>右鍵「新增 tag…」：在所有分類裡搜尋，選既有項目或新增到指定分類。</summary>
+    /// <summary>右鍵「新增 tag…」：在所有分類裡搜尋，可選多個項目（每個分類一個），套用到所有選取的卡。</summary>
     private void CardTag_Click(object sender, RoutedEventArgs e)
     {
         if (_lib == null || SelectedCards.Count == 0) return;
         var win = new TagSearchWindow(_lib) { Owner = this };
-        if (win.ShowDialog() == true && win.ResultCategory is { } cat)
-            SetTag(cat, win.ResultItem);
+        if (win.ShowDialog() != true) return;
+        foreach (var (cat, item) in win.Result)
+            SetTag(cat, item);
     }
 
     /// <summary>把選取的卡在某個類別設成指定項目（null 代表清除）。</summary>

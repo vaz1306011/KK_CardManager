@@ -254,6 +254,57 @@ public sealed class Library
         list.Sort(StringComparer.CurrentCultureIgnoreCase);
     }
 
+    /// <summary>項目本身或它底下子資料夾的 tag。</summary>
+    private static bool IsItemOrChild(string tag, string item) =>
+        tag.Equals(item, StringComparison.OrdinalIgnoreCase)
+        || tag.StartsWith(item + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>項目（含子資料夾）裡的卡片。</summary>
+    public List<Card> CardsInItem(CategoryConfig cat, string item) =>
+        Cards.Where(c => c.TagsOf(cat.Name).Any(t => IsItemOrChild(t, item))).ToList();
+
+    /// <summary>刪除後沒有其他位置、會被放回測試資料夾的卡片。</summary>
+    public List<Card> CardsOnlyInItem(CategoryConfig cat, string item)
+    {
+        var dir = Path.Combine(CategoryDir(cat), item);
+        return CardsInItem(cat, item).Where(c => c.Paths.All(p => IsUnder(p, dir))).ToList();
+    }
+
+    /// <summary>
+    /// 刪除項目（含子資料夾）：移除裡面的卡片連結（沒有其他位置的放回測試資料夾）、
+    /// 刪除指向它的最愛 junction，最後刪除資料夾。資料夾裡還有其他檔案時保留資料夾並回傳那些檔案。
+    /// </summary>
+    public List<string> DeleteItem(CategoryConfig cat, string item)
+    {
+        var dir = Path.Combine(CategoryDir(cat), item);
+        foreach (var card in CardsInItem(cat, item))
+        {
+            RemoveLinks(card, card.Paths.Where(p => IsUnder(p, dir)).ToList());
+            RebuildTags(card);
+        }
+
+        foreach (var key in _favoriteItems.Keys.Where(k => k.Cat == cat.Name && IsItemOrChild(k.Item, item)).ToList())
+            SetItemFavorite(cat, key.Item, false);
+
+        var leftover = new List<string>();
+        if (Directory.Exists(dir))
+        {
+            // 只在沒有剩下任何檔案（也不含 junction 等連結）時刪除，避免誤刪
+            leftover = Directory.EnumerateFileSystemEntries(dir, "*", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    IgnoreInaccessible = true,
+                    AttributesToSkip = 0,
+                })
+                .Where(p => File.Exists(p) || new DirectoryInfo(p).LinkTarget != null)
+                .ToList();
+            if (leftover.Count == 0) Directory.Delete(dir, true);
+        }
+
+        Items[cat.Name].RemoveAll(i => IsItemOrChild(i, item) && !Directory.Exists(Path.Combine(CategoryDir(cat), i)));
+        return leftover;
+    }
+
     #endregion
 
     #region 測試資料夾

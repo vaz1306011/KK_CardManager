@@ -429,6 +429,40 @@ public partial class MainWindow : Window
         ItemFavMenu.Header = isItem && _lib!.IsFavoriteItem(node!.Category!.Name, node.Item!)
             ? $"把「{node.Label}」移出最愛"
             : isItem ? $"把「{node!.Label}」加入最愛" : "加入最愛";
+        ItemDeleteMenu.IsEnabled = isItem;
+        ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : "刪除這個項目…";
+    }
+
+    private void ItemDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        var all = _lib.CardsInItem(cat, item);
+        var only = _lib.CardsOnlyInItem(cat, item);
+        var display = item.Replace('\\', '/');
+        var msg = $"要刪除{cat.Name}「{display}」嗎？\n\n"
+                  + $"裡面（含子資料夾）有 {all.Count} 張卡，會拿掉它們的這個 tag。";
+        if (only.Count > 0)
+            msg += $"\n其中 {only.Count} 張沒有其他位置，會放回 {_lib.Section.InboxFolder}。";
+        if (_lib.IsFavoriteItem(cat.Name, item))
+            msg += "\n它目前是最愛項目，最愛資料夾裡的 junction 也會一起刪除。";
+        msg += "\n\n最後會刪除這個資料夾。";
+        if (MessageBox.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+            return;
+
+        try
+        {
+            var leftover = _lib.DeleteItem(cat, item);
+            if (leftover.Count > 0)
+                MessageBox.Show(this,
+                    "資料夾裡還有其他檔案，所以保留了資料夾：\n" + string.Join("\n", leftover.Take(20)), Title);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "刪除失敗：" + ex.Message, Title);
+        }
+        BuildPickers();
+        BuildTree();
+        RefreshView();
     }
 
     private void ItemFav_Click(object sender, RoutedEventArgs e)

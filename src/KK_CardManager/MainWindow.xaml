@@ -80,6 +80,8 @@
                     <ContextMenu Opened="TreeMenu_Opened">
                         <MenuItem x:Name="ItemFavMenu" Click="ItemFav_Click" />
                         <MenuItem x:Name="ItemOpenMenu" Header="開啟資料夾" Click="ItemOpen_Click" />
+                        <Separator />
+                        <MenuItem x:Name="ItemDeleteMenu" Click="ItemDelete_Click" />
                     </ContextMenu>
                 </TreeView.ContextMenu>
                 <TreeView.ItemContainerStyle>

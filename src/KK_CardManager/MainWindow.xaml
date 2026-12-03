@@ -194,6 +194,8 @@
                                     <MenuItem x:Name="CardOpenUrlMenu" Click="CardOpenUrl_Click" />
                                     <MenuItem x:Name="CardEditUrlMenu" Header="編輯網站…" Click="CardEditUrl_Click" />
                                     <Separator />
+                                    <MenuItem Header="檢查模組…" Click="CheckMods_Click" />
+                                    <Separator />
                                     <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />
                                 </ContextMenu>
                             </ListView.ContextMenu>

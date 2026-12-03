@@ -34,11 +34,6 @@
             <!-- 工具列 -->
             <DockPanel DockPanel.Dock="Top" Margin="10,10,10,6" LastChildFill="False">
                 <ComboBox x:Name="SectionBox" Width="130" DisplayMemberPath="Name" SelectionChanged="SectionBox_SelectionChanged" />
-                <Grid Width="220" Margin="8,0,0,0">
-                    <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" ToolTip="搜尋角色名或檔案名稱（Ctrl+F）" />
-                    <TextBlock x:Name="SearchHint" Text="搜尋名稱" Margin="12,0,0,0" VerticalAlignment="Center"
-                               Opacity="0.5" IsHitTestVisible="False" />
-                </Grid>
                 <TextBlock Text="縮圖" VerticalAlignment="Center" Margin="16,0,6,0" />
                 <Slider x:Name="ThumbSlider" Width="120" Minimum="40" Maximum="256" VerticalAlignment="Center"
                         ValueChanged="ThumbSlider_ValueChanged" />
@@ -75,62 +70,79 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <TreeView x:Name="FilterTree" Margin="10,0,0,0" SelectedItemChanged="FilterTree_SelectedItemChanged"
-                          PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
-                          PreviewMouseWheel="Wheel_PreviewMouseWheel">
-                    <TreeView.ContextMenu>
-                        <ContextMenu Opened="TreeMenu_Opened">
-                            <MenuItem x:Name="ItemFavMenu" Click="ItemFav_Click" />
-                            <MenuItem x:Name="ItemOpenMenu" Header="開啟資料夾" Click="ItemOpen_Click" />
-                            <Separator />
-                            <MenuItem x:Name="ItemDeleteMenu" Click="ItemDelete_Click" />
-                        </ContextMenu>
-                    </TreeView.ContextMenu>
-                    <TreeView.ItemContainerStyle>
-                        <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
-                            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
-                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                        </Style>
-                    </TreeView.ItemContainerStyle>
-                    <TreeView.ItemTemplate>
-                        <HierarchicalDataTemplate DataType="{x:Type local:FilterNode}" ItemsSource="{Binding Children}">
-                            <TextBlock Text="{Binding Display}" />
-                        </HierarchicalDataTemplate>
-                    </TreeView.ItemTemplate>
-                </TreeView>
+                <DockPanel Margin="10,0,0,0">
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBox x:Name="TreeSearchBox" TextChanged="TreeSearchBox_TextChanged"
+                                 PreviewKeyDown="TreeSearchBox_PreviewKeyDown" ToolTip="搜尋 tag（Ctrl+Shift+F）" />
+                        <TextBlock x:Name="TreeSearchHint" Text="搜尋 tag" Style="{StaticResource SearchHintStyle}" />
+                    </Grid>
+                    <TreeView x:Name="FilterTree" SelectedItemChanged="FilterTree_SelectedItemChanged"
+                              PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
+                              PreviewMouseWheel="Wheel_PreviewMouseWheel">
+                        <TreeView.ContextMenu>
+                            <ContextMenu Opened="TreeMenu_Opened">
+                                <MenuItem x:Name="ItemFavMenu" Click="ItemFav_Click" />
+                                <MenuItem x:Name="ItemOpenMenu" Header="開啟資料夾" Click="ItemOpen_Click" />
+                                <Separator />
+                                <MenuItem x:Name="ItemDeleteMenu" Click="ItemDelete_Click" />
+                            </ContextMenu>
+                        </TreeView.ContextMenu>
+                        <TreeView.ItemContainerStyle>
+                            <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                                <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                <Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolToVis}}" />
+                            </Style>
+                        </TreeView.ItemContainerStyle>
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate DataType="{x:Type local:FilterNode}" ItemsSource="{Binding Children}">
+                                <TextBlock Text="{Binding Display}" />
+                            </HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                    </TreeView>
+                </DockPanel>
 
                 <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" VerticalAlignment="Stretch"
                               Background="Transparent" />
 
-                <ListView x:Name="CardList" Grid.Column="2" Margin="0,0,10,0" SelectionMode="Extended"
-                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                          VirtualizingPanel.ScrollUnit="Pixel"
-                          SelectionChanged="CardList_SelectionChanged" MouseDoubleClick="CardList_MouseDoubleClick"
-                          ScrollViewer.ScrollChanged="CardList_ScrollChanged"
-                          PreviewMouseWheel="Wheel_PreviewMouseWheel">
-                    <ListView.View>
-                        <GridView x:Name="Columns">
-                            <GridView.ColumnHeaderContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="調整所有欄位至最適大小" Click="AutoFitColumns_Click" />
+                <DockPanel Grid.Column="2" Margin="0,0,10,0">
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged"
+                                 PreviewKeyDown="SearchBox_PreviewKeyDown" ToolTip="搜尋角色名或檔案名稱（Ctrl+F）" />
+                        <TextBlock x:Name="SearchHint" Text="搜尋名稱" Style="{StaticResource SearchHintStyle}" />
+                    </Grid>
+                    <Grid>
+                        <ListView x:Name="CardList" SelectionMode="Extended"
+                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.ScrollUnit="Pixel"
+                                  SelectionChanged="CardList_SelectionChanged" MouseDoubleClick="CardList_MouseDoubleClick"
+                                  ScrollViewer.ScrollChanged="CardList_ScrollChanged"
+                                  PreviewMouseWheel="Wheel_PreviewMouseWheel">
+                            <ListView.View>
+                                <GridView x:Name="Columns">
+                                    <GridView.ColumnHeaderContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="調整所有欄位至最適大小" Click="AutoFitColumns_Click" />
+                                        </ContextMenu>
+                                    </GridView.ColumnHeaderContextMenu>
+                                </GridView>
+                            </ListView.View>
+                            <ListView.ContextMenu>
+                                <ContextMenu Opened="CardMenu_Opened">
+                                    <MenuItem x:Name="CardTagMenu" Header="新增 tag…" Click="CardTag_Click" />
+                                    <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
+                                    <MenuItem x:Name="CardTestMenu" Click="CardTest_Click" InputGestureText="Ctrl+T" />
+                                    <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
+                                    <Separator />
+                                    <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />
                                 </ContextMenu>
-                            </GridView.ColumnHeaderContextMenu>
-                        </GridView>
-                    </ListView.View>
-                    <ListView.ContextMenu>
-                        <ContextMenu Opened="CardMenu_Opened">
-                            <MenuItem x:Name="CardTagMenu" Header="新增 tag…" Click="CardTag_Click" />
-                            <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
-                            <MenuItem x:Name="CardTestMenu" Click="CardTest_Click" InputGestureText="Ctrl+T" />
-                            <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
-                            <Separator />
-                            <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />
-                        </ContextMenu>
-                    </ListView.ContextMenu>
-                </ListView>
+                            </ListView.ContextMenu>
+                        </ListView>
 
-                <TextBlock x:Name="EmptyHint" Grid.Column="2" FontSize="18" Opacity="0.6" TextAlignment="Center"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <TextBlock x:Name="EmptyHint" FontSize="18" Opacity="0.6" TextAlignment="Center"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                    </Grid>
+                </DockPanel>
             </Grid>
         </DockPanel>
         <!-- 浮在最上層的下拉面板（tag 選單）；不用 Popup 是因為 Popup 是另一個視窗，輸入法組字視窗會跑到螢幕左上角 -->

@@ -42,6 +42,14 @@ public sealed class FilterNode : INotifyPropertyChanged
         set { _isExpanded = value; OnPropertyChanged(nameof(IsExpanded)); }
     }
 
+    /// <summary>tag 樹搜尋時，不符合的節點會被藏起來。</summary>
+    private bool _isVisible = true;
+    public bool IsVisible
+    {
+        get => _isVisible;
+        set { _isVisible = value; OnPropertyChanged(nameof(IsVisible)); }
+    }
+
     public IEnumerable<FilterNode> SelfAndDescendants() =>
         Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
 

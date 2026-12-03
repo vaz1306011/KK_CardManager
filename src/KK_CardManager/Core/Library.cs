@@ -155,19 +155,21 @@ public sealed class Library
         return card;
     }
 
-    /// <summary>讀取卡片存好的網址；沒存過時依檔名自動比對，並存起來讓改名後也保留。</summary>
-    private static string? LoadUrl(string path, string fileName)
+    /// <summary>
+    /// 讀取卡片存好的網址；沒存過時依檔名自動比對（掃描時不寫入，改名前才存起來）。
+    /// </summary>
+    private string? LoadUrl(string path, string fileName)
     {
         var stored = SiteUrl.Read(path);
-        if (stored != null) return stored.Length > 0 ? stored : null;
-        var auto = SiteUrl.Match(fileName);
-        if (auto != null)
-        {
-            try { SiteUrl.Write(path, auto); }
-            catch (Exception) { }
-        }
-        return auto;
+        if (stored == null) return AutoUrl(fileName);
+        // 測試版會把角色卡的網址自動寫到場景 / 服裝卡上，這種不算
+        if (Section.CardType != CardType.Chara && stored == SiteUrl.Match(fileName)) return null;
+        return stored.Length > 0 ? stored : null;
     }
+
+    /// <summary>依檔名自動比對的網址；自動比對的網站都是角色卡，其他區塊不比對。</summary>
+    private string? AutoUrl(string fileName) =>
+        Section.CardType == CardType.Chara ? SiteUrl.Match(fileName) : null;
 
     #region 網站
 
@@ -609,6 +611,13 @@ public sealed class Library
             throw new InvalidOperationException("檔名含有不能使用的字元");
         newName += ext;
 
+        // 依檔名自動比對到的網址先存起來，改名後才不會不見
+        if (card.Url != null && SiteUrl.Read(card.Paths[0]) == null)
+        {
+            try { SiteUrl.Write(card.Paths[0], card.Url); }
+            catch (Exception) { }
+        }
+
         var moves = new List<(int Index, string From, string To)>();
         for (int i = 0; i < card.Paths.Count; i++)
         {
@@ -639,6 +648,8 @@ public sealed class Library
 
         foreach (var (i, _, to) in moves) card.Paths[i] = to;
         card.SetFileName(newName);
+        // 原本沒有網址時，用新檔名再比對一次
+        if (card.Url == null) card.Url = LoadUrl(card.Paths[0], newName);
     }
 
     /// <summary>移動檔案；只改大小寫時先移到暫時名稱，避免被當成同一個路徑。</summary>

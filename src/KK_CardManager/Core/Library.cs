@@ -160,7 +160,7 @@ public sealed class Library
             if (!tags.TryGetValue(cat.Name, out var list)) tags[cat.Name] = list = [];
             if (!list.Contains(item, StringComparer.OrdinalIgnoreCase)) list.Add(item);
         }
-        card.SetTags(tags, card.Paths.Any(IsFavoriteLink));
+        card.SetTags(tags, card.Paths.Any(IsFavoriteLink), card.Paths.Any(IsInboxLink));
     }
 
     /// <summary>
@@ -238,10 +238,7 @@ public sealed class Library
             AddItem(cat, item);
         }
 
-        var remove = oldLinks.Where(p => p != keep).ToList();
-        if (item != null)
-            remove.AddRange(card.Paths.Where(IsInboxLink)); // 有 tag 了就不用留在未分類
-        RemoveLinks(card, remove);
+        RemoveLinks(card, oldLinks.Where(p => p != keep).ToList());
         RebuildTags(card);
     }
 
@@ -259,6 +256,30 @@ public sealed class Library
 
     #endregion
 
+    #region 測試資料夾
+
+    /// <summary>
+    /// 放入或移出測試資料夾（預設 temp）。測試資料夾和 tag、最愛無關，各自獨立保留一份。
+    /// 卡片沒有其他位置時不能移出。
+    /// </summary>
+    public void SetInTest(Card card, bool inTest)
+    {
+        if (inTest)
+        {
+            LinkInto(card, InboxDir);
+        }
+        else
+        {
+            var links = card.Paths.Where(IsInboxLink).ToList();
+            if (links.Count > 0 && links.Count == card.Paths.Count)
+                throw new InvalidOperationException($"沒有其他位置，不能移出 {Section.InboxFolder}（先設定 tag 或最愛）");
+            RemoveLinks(card, links);
+        }
+        RebuildTags(card);
+    }
+
+    #endregion
+
     #region 最愛
 
     /// <summary>設定單張卡片是否為最愛：在最愛資料夾放一個硬連結。</summary>
@@ -268,7 +289,6 @@ public sealed class Library
         if (favorite)
         {
             LinkInto(card, FavoriteDir);
-            RemoveLinks(card, card.Paths.Where(IsInboxLink).ToList());
         }
         else
         {

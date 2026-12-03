@@ -86,13 +86,27 @@ public partial class CategoryWindow : Window
             if (cats.GroupBy(c => c.Folder, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } dupFolder)
                 throw new InvalidOperationException($"資料夾重複：{(dupFolder.Key.Length == 0 ? "." : dupFolder.Key)}");
             if (cats.Any(c => c.Folder.Equals(inbox, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("類別資料夾不能和未分類資料夾相同");
+                throw new InvalidOperationException("類別資料夾不能和測試資料夾相同");
 
             var fav = FavoriteBox.Text.Trim();
             fav = fav.Length == 0 ? "" : FileUtil.CheckItemPath(fav);
             if (fav.Length > 0 && (fav.Equals(inbox, StringComparison.OrdinalIgnoreCase)
                                    || cats.Any(c => c.Folder.Equals(fav, StringComparison.OrdinalIgnoreCase))))
-                throw new InvalidOperationException("最愛資料夾不能和類別資料夾或未分類資料夾相同");
+                throw new InvalidOperationException("最愛資料夾不能和類別資料夾或測試資料夾相同");
+
+            // 測試資料夾改名時，把原本的資料夾一起改名
+            if (_root != null && !inbox.Equals(_section.InboxFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                var oldDir = Path.Combine(_root, _section.InboxFolder);
+                var newDir = Path.Combine(_root, inbox);
+                if (Directory.Exists(oldDir))
+                {
+                    if (Path.Exists(newDir))
+                        throw new InvalidOperationException($"{newDir} 已經存在，無法把 {_section.InboxFolder} 改名過去");
+                    Directory.CreateDirectory(Path.GetDirectoryName(newDir)!);
+                    Directory.Move(oldDir, newDir);
+                }
+            }
 
             // 新類別直接在遊戲資料夾建立對應資料夾
             if (_root != null)

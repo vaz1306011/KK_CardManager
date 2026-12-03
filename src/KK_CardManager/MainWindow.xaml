@@ -108,6 +108,7 @@
                 <ListView.ContextMenu>
                     <ContextMenu Opened="CardMenu_Opened">
                         <MenuItem x:Name="CardFavMenu" Click="CardFav_Click" InputGestureText="Ctrl+D" />
+                        <MenuItem x:Name="CardTestMenu" Click="CardTest_Click" InputGestureText="Ctrl+T" />
                         <MenuItem Header="開啟檔案位置" Click="OpenLocation_Click" />
                         <Separator />
                         <MenuItem Header="移到資源回收筒" Click="Delete_Click" InputGestureText="Del" />

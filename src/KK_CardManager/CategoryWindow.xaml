@@ -20,9 +20,9 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="未分類資料夾" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <TextBlock Text="測試資料夾" VerticalAlignment="Center" Margin="0,0,8,4" />
                 <TextBox x:Name="InboxBox" Grid.Column="1" Margin="0,0,0,4"
-                         ToolTip="新拖入、或拿掉所有 tag 的卡片放在這裡" />
+                         ToolTip="新匯入的卡會放一份在這裡，和 tag、最愛無關；改名時會一併把原本的資料夾改名" />
                 <TextBlock Grid.Row="1" Text="最愛資料夾" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <TextBox x:Name="FavoriteBox" Grid.Row="1" Grid.Column="1"
                          ToolTip="裡面的卡片是最愛卡片，指向項目資料夾的 junction 是最愛項目（例如最愛作者）。留空代表不使用" />

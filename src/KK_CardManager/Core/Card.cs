@@ -67,10 +67,14 @@ public sealed class Card : INotifyPropertyChanged
 
     public string FavoriteText => IsFavorite ? "★" : "☆";
 
-    internal void SetTags(Dictionary<string, List<string>> tags, bool favorite)
+    /// <summary>在測試資料夾（預設 temp）裡有一份。</summary>
+    public bool InTest { get; private set; }
+
+    internal void SetTags(Dictionary<string, List<string>> tags, bool favorite, bool inTest)
     {
         _tags = tags;
         IsFavorite = favorite;
+        InTest = inTest;
         OnPropertyChanged("Item[]");
         OnPropertyChanged(nameof(HasAnyTag));
         OnPropertyChanged(nameof(IsFavorite));

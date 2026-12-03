@@ -367,6 +367,35 @@ public partial class MainWindow : Window
         var sel = SelectedCards;
         CardFavMenu.IsEnabled = _lib?.FavoriteDir != null && sel.Count > 0;
         CardFavMenu.Header = sel.Count > 0 && sel.All(c => c.IsFavorite) ? "移除最愛" : "加入最愛";
+
+        var test = _lib?.Section.InboxFolder ?? "temp";
+        CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
+        CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
+    }
+
+    private void CardTest_Click(object sender, RoutedEventArgs e) => ToggleSelectedTest();
+
+    private void ToggleSelectedTest()
+    {
+        var sel = SelectedCards;
+        if (_lib == null || sel.Count == 0) return;
+        bool inTest = !sel.All(c => c.InTest);
+        ApplyToCards(sel, c => _lib.SetInTest(c, inTest));
+    }
+
+    /// <summary>對每張卡執行操作，最後更新計數與清單，失敗的集中顯示。</summary>
+    private void ApplyToCards(List<Card> cards, Action<Card> action)
+    {
+        var errors = new List<string>();
+        foreach (var c in cards)
+        {
+            try { action(c); }
+            catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
+        }
+        UpdateCounts();
+        RefreshView();
+        if (errors.Count > 0)
+            MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }
 
     private void CardFav_Click(object sender, RoutedEventArgs e) => ToggleSelectedFavorite();
@@ -379,17 +408,7 @@ public partial class MainWindow : Window
 
     private void SetCardFavorite(List<Card> cards, bool favorite)
     {
-        if (_lib == null) return;
-        var errors = new List<string>();
-        foreach (var c in cards)
-        {
-            try { _lib.SetCardFavorite(c, favorite); }
-            catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
-        }
-        UpdateCounts();
-        RefreshView();
-        if (errors.Count > 0)
-            MessageBox.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+        if (_lib != null) ApplyToCards(cards, c => _lib.SetCardFavorite(c, favorite));
     }
 
     private FilterNode? _menuNode;
@@ -577,6 +596,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control)
         {
             ToggleSelectedFavorite();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.T && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            ToggleSelectedTest();
             e.Handled = true;
         }
         else if (e.Key == Key.Delete && CardList.IsKeyboardFocusWithin)

@@ -100,28 +100,68 @@ public sealed class FilterNode : INotifyPropertyChanged
             catNode.Children.Add(new FilterNode { Key = $"none:{name}", Label = "（未設定）", Match = c => c.TagsOf(name).Count == 0 });
 
             var byPath = new Dictionary<string, FilterNode>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in lib.Items[name])
+            foreach (var it in lib.Items[name])
             {
-                var it = item;
-                var prefix = it + "\\";
-                var sep = it.LastIndexOf('\\');
-                var label = sep < 0 ? it : it[(sep + 1)..];
-                var node = new FilterNode
-                {
-                    Key = $"item:{name}:{it}",
-                    Label = label,
-                    Category = cat,
-                    Item = it,
-                    Match = c => c.TagsOf(name).Any(t =>
-                        t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
-                };
+                var node = ItemNode(cat, it);
                 byPath[it] = node;
+                var sep = it.LastIndexOf('\\');
                 var parent = sep < 0 ? null : byPath.GetValueOrDefault(it[..sep]);
                 (parent ?? catNode).Children.Add(node);
             }
             roots.Add(catNode);
         }
         return roots;
+    }
+
+    private static FilterNode ItemNode(CategoryConfig cat, string it)
+    {
+        var name = cat.Name;
+        var prefix = it + "\\";
+        var sep = it.LastIndexOf('\\');
+        return new FilterNode
+        {
+            Key = $"item:{name}:{it}",
+            Label = sep < 0 ? it : it[(sep + 1)..],
+            Category = cat,
+            Item = it,
+            Match = c => c.TagsOf(name).Any(t =>
+                t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
+        };
+    }
+
+    /// <summary>
+    /// 把類別裡樹上還沒有的項目加進去（依項目清單的順序插到對應位置），傳回加進去的節點。
+    /// 只加不刪，用在新增項目時，不必整棵樹重建。找不到類別節點時傳回 null。
+    /// </summary>
+    public static List<FilterNode>? AddMissingItems(List<FilterNode> roots, Library lib, CategoryConfig cat)
+    {
+        if (roots.FirstOrDefault(r => r.Key == "cat:" + cat.Name) is not { } catNode) return null;
+        var byPath = catNode.SelfAndDescendants().Where(n => n.Item != null)
+            .ToDictionary(n => n.Item!, StringComparer.OrdinalIgnoreCase);
+        var added = new List<FilterNode>();
+        // 項目清單已排序，上層一定比底下的先出現
+        foreach (var it in lib.Items[cat.Name])
+        {
+            if (byPath.ContainsKey(it)) continue;
+            var node = ItemNode(cat, it);
+            byPath[it] = node;
+            var sep = it.LastIndexOf('\\');
+            var parent = sep < 0 ? catNode : byPath.GetValueOrDefault(it[..sep]) ?? catNode;
+            // 插在第一個排在它後面的項目前面（類別底下的「（未設定）」沒有 Item，固定在最前面）
+            int index = parent.Children.Count;
+            for (int i = 0; i < parent.Children.Count; i++)
+            {
+                if (parent.Children[i].Item is { } other
+                    && StringComparer.CurrentCultureIgnoreCase.Compare(other, it) > 0)
+                {
+                    index = i;
+                    break;
+                }
+            }
+            parent.Children.Insert(index, node);
+            added.Add(node);
+        }
+        return added;
     }
 
     /// <summary>重新計算每個節點的卡片數。</summary>

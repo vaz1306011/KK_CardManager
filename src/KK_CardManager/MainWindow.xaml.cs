@@ -283,6 +283,22 @@ public partial class MainWindow : Window
         p.SetItems(lib.Items[p.Category], i => lib.IsFavoriteItem(p.Category, i));
     }
 
+    /// <summary>目前這棵樹的節點展開或收合時記下來；後來加進樹的節點也要掛上。</summary>
+    private Action<FilterNode>? _watchExpanded;
+
+    /// <summary>新增項目時只把新節點插進樹裡，不整棵重建（項目多時重建會卡一下）。</summary>
+    private void AddTreeItems(CategoryConfig cat)
+    {
+        if (_lib == null || FilterNode.AddMissingItems(_filterRoots, _lib, cat) is not { } added)
+        {
+            BuildTree();
+            return;
+        }
+        foreach (var n in added) _watchExpanded?.Invoke(n);
+        ApplyTreeSearch();
+        UpdateCounts();
+    }
+
     /// <summary>重建左側篩選樹，保留展開狀態與目前選取的節點。</summary>
     private void BuildTree()
     {
@@ -313,13 +329,14 @@ public partial class MainWindow : Window
 
         // 展開或收合時記下來（用建立時的區塊和節點，避免切換區塊後舊節點寫到新區塊）
         void SaveExpanded() =>
-            section.ExpandedNodes = all.Where(n => n.IsExpanded).Select(n => n.Key).ToList();
+            section.ExpandedNodes = roots.SelectMany(r => r.SelfAndDescendants())
+                .Where(n => n.IsExpanded).Select(n => n.Key).ToList();
         if (all.Count > 0) SaveExpanded();
-        foreach (var n in all)
-            n.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(FilterNode.IsExpanded) && ReferenceEquals(_filterRoots, roots)) SaveExpanded();
-            };
+        _watchExpanded = n => n.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FilterNode.IsExpanded) && ReferenceEquals(_filterRoots, roots)) SaveExpanded();
+        };
+        foreach (var n in all) _watchExpanded(n);
         FilterTree.ItemsSource = _filterRoots;
         ApplyTreeSearch();
         UpdateCounts();
@@ -648,7 +665,7 @@ public partial class MainWindow : Window
         if (_lib.Items[cat.Name].Count != itemCount)
         {
             if (_pickers.FirstOrDefault(p => p.Category == cat.Name) is { } picker) SetPickerItems(picker);
-            BuildTree();
+            AddTreeItems(cat);
         }
         else
         {

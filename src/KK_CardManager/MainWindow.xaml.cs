@@ -541,11 +541,31 @@ public partial class MainWindow : Window
         if (e.OriginalSource is FrameworkElement { DataContext: Card c }) OpenLocation(c);
     }
 
-    private static void OpenLocation(Card? card)
+    private void OpenLocation(Card? card)
     {
-        var path = card?.Paths.FirstOrDefault();
-        if (path != null) OpenInFileManager(path, select: true);
+        if (card == null || card.Paths.Count == 0) return;
+        // 依左側目前選的篩選決定開哪個位置，例如在 temp 裡就開 temp、在某作者底下就開作者資料夾
+        var dir = PreferredDir(_filter);
+        var path = (dir == null ? null : card.Paths.FirstOrDefault(p => IsUnder(p, dir))) ?? card.Paths[0];
+        OpenInFileManager(path, select: true);
     }
+
+    /// <summary>左側篩選節點對應的資料夾；「全部」等沒有對應資料夾的節點回傳 null。</summary>
+    private string? PreferredDir(FilterNode? node)
+    {
+        if (_lib == null || node == null) return null;
+        if (node is { Category: { } cat, Item: { } item }) return Path.Combine(_lib.CategoryDir(cat), item);
+        if (node.Key == "test") return _lib.InboxDir;
+        if (node.Key == "fav") return _lib.FavoriteDir;
+        if (node.Key.StartsWith("cat:"))
+            return _lib.Categories.FirstOrDefault(c => "cat:" + c.Name == node.Key) is { Folder.Length: > 0 } c
+                ? _lib.CategoryDir(c)
+                : null;
+        return null;
+    }
+
+    private static bool IsUnder(string path, string dir) =>
+        path.StartsWith(Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint FindWindow(string? className, string? windowName);

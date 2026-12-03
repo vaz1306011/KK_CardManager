@@ -1035,11 +1035,25 @@ public partial class MainWindow : Window
     /// <summary>滾輪一格捲動的距離（像素），跟一般瀏覽器差不多。</summary>
     private const double WheelPixels = 100;
 
-    /// <summary>滾輪一格平滑捲動固定距離，不受列高影響；按住 Shift 時改成左右捲動。</summary>
+    /// <summary>Ctrl+滾輪一格調整縮圖大小的量（像素）。</summary>
+    private const double ThumbWheelStep = 16;
+
+    /// <summary>
+    /// 滾輪一格平滑捲動固定距離，不受列高影響；按住 Shift 時改成左右捲動，
+    /// 在清單上按住 Ctrl 時改成調整縮圖大小。
+    /// </summary>
     private void Wheel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not DependencyObject d || d.FindDescendant<ScrollViewer>() is not { } sv) return;
         e.Handled = true;
+
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (sender == CardList)
+                ThumbSlider.Value = Math.Clamp(ThumbSize + Math.Sign(e.Delta) * ThumbWheelStep,
+                    ThumbSlider.Minimum, ThumbSlider.Maximum);
+            return;
+        }
 
         var delta = -e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine;
         if (Keyboard.Modifiers == ModifierKeys.Shift)

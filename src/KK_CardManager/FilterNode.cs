@@ -16,6 +16,9 @@ public sealed class FilterNode : INotifyPropertyChanged
     public CategoryConfig? Category { get; init; }
     public string? Item { get; init; }
 
+    /// <summary>計數用的 key，預設同 <see cref="Key"/>；最愛項目底下的捷徑節點沿用原項目的計數。</summary>
+    public string? CountKey { get; init; }
+
     private int _count;
     public int Count
     {
@@ -57,7 +60,28 @@ public sealed class FilterNode : INotifyPropertyChanged
         if (lib.FavoriteDir != null)
         {
             roots.Add(new() { Key = "fav", Label = "★ 最愛卡片", Match = c => c.IsFavorite });
-            roots.Add(new() { Key = "favitem", Label = "★ 最愛項目的卡", Match = lib.HasFavoriteItem });
+            var favItems = new FilterNode { Key = "favitem", Label = "★ 最愛項目", Match = lib.HasFavoriteItem };
+            // 底下列出每個最愛項目（例如最愛作者），點了只看那一個
+            var favs = lib.Categories
+                .SelectMany(cat => lib.Items[cat.Name].Where(i => lib.IsFavoriteItem(cat.Name, i)).Select(i => (cat, i)))
+                .ToList();
+            bool multiCat = favs.Select(f => f.cat).Distinct().Count() > 1;
+            foreach (var (cat, it) in favs)
+            {
+                var name = cat.Name;
+                var prefix = it + "\\";
+                favItems.Children.Add(new FilterNode
+                {
+                    Key = $"favitem:{name}:{it}",
+                    CountKey = $"item:{name}:{it}",
+                    Label = (multiCat ? name + "：" : "") + it.Replace('\\', '/'),
+                    Category = cat,
+                    Item = it,
+                    Match = c => c.TagsOf(name).Any(t =>
+                        t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
+                });
+            }
+            roots.Add(favItems);
         }
 
         foreach (var cat in lib.Categories)
@@ -121,6 +145,6 @@ public sealed class FilterNode : INotifyPropertyChanged
         }
 
         foreach (var n in roots.SelectMany(r => r.SelfAndDescendants()))
-            n.Count = counts.TryGetValue(n.Key, out var v) ? v : 0;
+            n.Count = counts.TryGetValue(n.CountKey ?? n.Key, out var v) ? v : 0;
     }
 }

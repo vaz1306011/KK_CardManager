@@ -15,9 +15,29 @@
                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                 BorderThickness="1" CornerRadius="6" Padding="8" Width="320">
             <DockPanel>
-                <TextBox x:Name="FilterBox" DockPanel.Dock="Top" Margin="0,0,0,6"
-                         TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown"
-                         ToolTip="點項目或按 Enter 勾選 / 取消，可以勾多個；Esc 或點外面關閉" />
+                <!-- 搜尋列：放大鏡圖示 + 無外框輸入框，下面一條分隔線，跟面板融在一起 -->
+                <Border DockPanel.Dock="Top" Margin="-8,-8,-8,6" Padding="12,0"
+                        BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="&#xE721;" FontSize="14" VerticalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Opacity="0.6" />
+                        <Grid>
+                            <TextBox x:Name="FilterBox" Padding="8,10" VerticalContentAlignment="Center"
+                                     TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown"
+                                     ToolTip="點項目或按 Enter 勾選 / 取消，可以勾多個；Esc 或點外面關閉">
+                                <TextBox.Template>
+                                    <ControlTemplate TargetType="TextBox">
+                                        <ScrollViewer x:Name="PART_ContentHost" Padding="{TemplateBinding Padding}"
+                                                      Background="Transparent" Focusable="False"
+                                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                                    </ControlTemplate>
+                                </TextBox.Template>
+                            </TextBox>
+                            <TextBlock x:Name="FilterHint" Text="搜尋或新增項目" Margin="10,0,0,0" VerticalAlignment="Center"
+                                       Opacity="0.5" IsHitTestVisible="False" />
+                        </Grid>
+                    </DockPanel>
+                </Border>
                 <Button x:Name="AddButton" DockPanel.Dock="Bottom" HorizontalAlignment="Stretch" Margin="0,6,0,0"
                         Click="AddButton_Click" />
                 <ListBox x:Name="List" MaxHeight="380" MouseLeftButtonUp="List_MouseLeftButtonUp"

@@ -225,7 +225,11 @@ public partial class TagPicker : UserControl
         FilterBox.Clear();
     }
 
-    private void FilterBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+    private void FilterBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        FilterHint.Visibility = FilterBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApplyFilter();
+    }
 
     private void FilterBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {

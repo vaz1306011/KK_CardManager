@@ -40,6 +40,9 @@ public sealed class SectionConfig
     /// <summary>上次離開時左側選取的節點，重開或切回這個區塊時還原。</summary>
     public string? LastFilter { get; set; }
 
+    /// <summary>左側樹展開的節點；null 代表沒記錄過，預設展開各類別。</summary>
+    public List<string>? ExpandedNodes { get; set; }
+
     /// <summary>清單排序的欄位與方向。</summary>
     public string SortKey { get; set; } = "imported";
     public bool SortDesc { get; set; } = true;

@@ -287,14 +287,17 @@ public partial class MainWindow : Window
     private void BuildTree()
     {
         var old = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
-        var expanded = old.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
         var selectedKey = _filter?.Key ?? Section.LastFilter ?? "all";
-        bool first = old.Count == 0;
+        // 第一次建立（剛開啟或切換區塊）時用上次記下的展開狀態，沒記錄過就展開各類別
+        var section = Section;
+        HashSet<string>? expanded = old.Count > 0
+            ? old.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet()
+            : section.ExpandedNodes?.ToHashSet();
 
-        _filterRoots = _lib == null ? [] : FilterNode.Build(_lib);
-        var all = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
+        var roots = _filterRoots = _lib == null ? [] : FilterNode.Build(_lib);
+        var all = roots.SelectMany(r => r.SelfAndDescendants()).ToList();
         foreach (var n in all)
-            n.IsExpanded = expanded.Contains(n.Key) || (first && n.Key.StartsWith("cat:"));
+            n.IsExpanded = expanded?.Contains(n.Key) ?? n.Key.StartsWith("cat:");
 
         if (FindNodePath(_filterRoots, selectedKey) is { } path)
         {
@@ -307,6 +310,16 @@ public partial class MainWindow : Window
             _filter.IsSelected = true;
             Section.LastFilter = _filter.Key;
         }
+
+        // 展開或收合時記下來（用建立時的區塊和節點，避免切換區塊後舊節點寫到新區塊）
+        void SaveExpanded() =>
+            section.ExpandedNodes = all.Where(n => n.IsExpanded).Select(n => n.Key).ToList();
+        if (all.Count > 0) SaveExpanded();
+        foreach (var n in all)
+            n.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(FilterNode.IsExpanded) && ReferenceEquals(_filterRoots, roots)) SaveExpanded();
+            };
         FilterTree.ItemsSource = _filterRoots;
         UpdateCounts();
     }

@@ -52,6 +52,19 @@ public sealed class Card : INotifyPropertyChanged
     /// <summary>切換 <see cref="NameMode"/> 後通知畫面更新。</summary>
     public void NotifyDisplayName() => OnPropertyChanged(nameof(DisplayName));
 
+    private string? _url;
+
+    /// <summary>對應的網站（例如 pixiv 作品頁），沒有時為 null。</summary>
+    public string? Url
+    {
+        get => _url;
+        internal set
+        {
+            _url = value;
+            OnPropertyChanged(nameof(Url));
+        }
+    }
+
     private Dictionary<string, List<string>> _tags = [];
 
     public Card(FileKey key, string path)

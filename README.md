@@ -34,7 +34,7 @@ The folder structure itself is the tag data. There is no separate database, so t
   - Rename the file (F2): every hard link of the card is renamed together
   - Change the character name: rewrites the name stored in the card
   - Open / edit its website
-- Websites are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
+- Websites of character cards are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
   - The URL is stored in an NTFS alternate data stream of the file, so the card content isn't changed and the URL follows the card through renames, moves and hard links
 - Drop cards or folders to import them: if an identical card already exists it is selected instead; new cards go to the unsorted folder
 - Category settings: adding a category creates a folder with the same name in the game folder

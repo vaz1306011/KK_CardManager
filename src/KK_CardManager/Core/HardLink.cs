@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO;
+using System.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -65,6 +67,56 @@ public static partial class HardLink
     {
         if (!CreateHardLinkNative(linkPath, existingFile, IntPtr.Zero))
             throw new IOException($"無法建立硬連結：{linkPath}", new Win32Exception(Marshal.GetLastWin32Error()));
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool DeviceIoControl(SafeFileHandle handle, uint code, byte* inBuffer, uint inSize,
+        IntPtr outBuffer, uint outSize, out uint returned, IntPtr overlapped);
+
+    /// <summary>
+    /// 在 <paramref name="link"/> 建立指向 <paramref name="target"/> 資料夾的 junction。
+    /// 直接寫入 reparse point，不經過 cmd mklink，路徑裡有 &amp;、% 等字元也不會出錯。
+    /// </summary>
+    public static unsafe void CreateJunction(string link, string target)
+    {
+        const uint genericWrite = 0x40000000, openExisting = 3;
+        const uint backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
+        const uint ioReparseTagMountPoint = 0xA0000003, fsctlSetReparsePoint = 0x000900A4;
+
+        target = Path.GetFullPath(target);
+        var substitute = Encoding.Unicode.GetBytes(@"\??\" + target);
+        var print = Encoding.Unicode.GetBytes(target);
+
+        // REPARSE_DATA_BUFFER（MountPointReparseBuffer）：兩個名稱各自以 \0 結尾
+        int pathBytes = substitute.Length + 2 + print.Length + 2;
+        var buf = new byte[8 + 8 + pathBytes];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0), ioReparseTagMountPoint);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), (ushort)(8 + pathBytes)); // ReparseDataLength
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(8), 0);                        // SubstituteNameOffset
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(10), (ushort)substitute.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(12), (ushort)(substitute.Length + 2)); // PrintNameOffset
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(14), (ushort)print.Length);
+        substitute.CopyTo(buf, 16);
+        print.CopyTo(buf, 16 + substitute.Length + 2);
+
+        Directory.CreateDirectory(link);
+        try
+        {
+            using var h = CreateFile(link, genericWrite, 0, IntPtr.Zero, openExisting, backupSemantics | openReparsePoint, IntPtr.Zero);
+            if (h.IsInvalid)
+                throw new IOException($"無法開啟：{link}", new Win32Exception(Marshal.GetLastWin32Error()));
+            fixed (byte* p = buf)
+            {
+                if (!DeviceIoControl(h, fsctlSetReparsePoint, p, (uint)buf.Length, IntPtr.Zero, 0, out _, IntPtr.Zero))
+                    throw new IOException($"無法建立 junction：{link}", new Win32Exception(Marshal.GetLastWin32Error()));
+            }
+        }
+        catch
+        {
+            try { Directory.Delete(link); } catch (Exception) { }
+            throw;
+        }
     }
 
     public static FileKey GetKey(string path)

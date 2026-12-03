@@ -22,6 +22,9 @@ public sealed class Library
 
     private readonly Dictionary<FileKey, Card> _byKey = [];
 
+    /// <summary>沒有其他位置、被自動放回未分類資料夾的卡（不是使用者手動移入的）。</summary>
+    private readonly HashSet<FileKey> _autoInbox = [];
+
     /// <summary>最愛項目 → 最愛資料夾裡對應的 junction。</summary>
     private readonly Dictionary<(string Cat, string Item), string> _favoriteItems = new(ItemKeyComparer.Instance);
 
@@ -152,19 +155,21 @@ public sealed class Library
         return card;
     }
 
-    /// <summary>讀取卡片存好的網址；沒存過時依檔名自動比對，並存起來讓改名後也保留。</summary>
-    private static string? LoadUrl(string path, string fileName)
+    /// <summary>
+    /// 讀取卡片存好的網址；沒存過時依檔名自動比對（掃描時不寫入，改名前才存起來）。
+    /// </summary>
+    private string? LoadUrl(string path, string fileName)
     {
         var stored = SiteUrl.Read(path);
-        if (stored != null) return stored.Length > 0 ? stored : null;
-        var auto = SiteUrl.Match(fileName);
-        if (auto != null)
-        {
-            try { SiteUrl.Write(path, auto); }
-            catch (Exception) { }
-        }
-        return auto;
+        if (stored == null) return AutoUrl(fileName);
+        // 測試版會把角色卡的網址自動寫到場景 / 服裝卡上，這種不算
+        if (Section.CardType != CardType.Chara && stored == SiteUrl.Match(fileName)) return null;
+        return stored.Length > 0 ? stored : null;
     }
+
+    /// <summary>依檔名自動比對的網址；自動比對的網站都是角色卡，其他區塊不比對。</summary>
+    private string? AutoUrl(string fileName) =>
+        Section.CardType == CardType.Chara ? SiteUrl.Match(fileName) : null;
 
     #region 網站
 
@@ -219,12 +224,31 @@ public sealed class Library
             var inbox = FileUtil.FreePath(InboxDir, card.FileName);
             HardLink.Create(inbox, card.Paths[0]);
             card.Paths.Add(inbox);
+            _autoInbox.Add(card.Key);
+        }
+        else if (remove.Any(IsInboxLink))
+        {
+            _autoInbox.Remove(card.Key);
         }
         foreach (var p in remove)
         {
-            File.Delete(p);
+            // 硬連結共用屬性，唯讀時先拿掉才刪得掉，刪完再把留下的位置設回唯讀
+            FileUtil.WithWritable(p, () => File.Delete(p),
+                restore: () => card.Paths.FirstOrDefault(x => !string.Equals(x, p, StringComparison.OrdinalIgnoreCase)));
             card.Paths.Remove(p);
         }
+    }
+
+    /// <summary>
+    /// 卡片因為拿掉最後一個位置而被自動放回未分類資料夾後，又加上了 tag 或最愛時，
+    /// 把自動放的那份拿掉（例如在 tag 選單先取消舊作者、再勾新作者）。手動移入的不動。
+    /// </summary>
+    private void DropAutoInbox(Card card)
+    {
+        if (!_autoInbox.Contains(card.Key)) return;
+        var links = card.Paths.Where(IsInboxLink).ToList();
+        if (links.Count < card.Paths.Count) RemoveLinks(card, links);
+        _autoInbox.Remove(card.Key);
     }
 
     /// <summary>在資料夾建立卡片的硬連結（已經有就沿用），回傳路徑。</summary>
@@ -272,6 +296,7 @@ public sealed class Library
         item = FileUtil.CheckItemPath(item);
         LinkInto(card, Path.Combine(CategoryDir(cat), item));
         AddItem(cat, item);
+        DropAutoInbox(card);
         RebuildTags(card);
     }
 
@@ -438,6 +463,8 @@ public sealed class Library
     /// </summary>
     public void SetInTest(Card card, bool inTest)
     {
+        // 手動移入 / 移出後就是使用者的決定，之後加 tag 不會自動拿掉
+        _autoInbox.Remove(card.Key);
         if (inTest)
         {
             LinkInto(card, InboxDir);
@@ -463,6 +490,7 @@ public sealed class Library
         if (favorite)
         {
             LinkInto(card, FavoriteDir);
+            DropAutoInbox(card);
         }
         else
         {
@@ -521,7 +549,7 @@ public sealed class Library
             var name = Path.GetFileName(item);
             var link = Path.Combine(FavoriteDir, name);
             for (int i = 2; Path.Exists(link); i++) link = Path.Combine(FavoriteDir, $"{name} ({i})");
-            CreateJunction(link, target);
+            HardLink.CreateJunction(link, target);
             _favoriteItems[key] = link;
         }
         else if (_favoriteItems.TryGetValue(key, out var link))
@@ -532,24 +560,6 @@ public sealed class Library
             Directory.Delete(link);
             _favoriteItems.Remove(key);
         }
-    }
-
-    private static void CreateJunction(string link, string target)
-    {
-        var psi = new ProcessStartInfo("cmd.exe")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-        };
-        foreach (var a in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        var err = p.StandardError.ReadToEnd();
-        p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0 || !Directory.Exists(link))
-            throw new IOException($"無法建立 junction：{link}\n{err.Trim()}");
     }
 
     private sealed class ItemKeyComparer : IEqualityComparer<(string Cat, string Item)>
@@ -583,6 +593,13 @@ public sealed class Library
             throw new InvalidOperationException("檔名含有不能使用的字元");
         newName += ext;
 
+        // 依檔名自動比對到的網址先存起來，改名後才不會不見
+        if (card.Url != null && SiteUrl.Read(card.Paths[0]) == null)
+        {
+            try { SiteUrl.Write(card.Paths[0], card.Url); }
+            catch (Exception) { }
+        }
+
         var moves = new List<(int Index, string From, string To)>();
         for (int i = 0; i < card.Paths.Count; i++)
         {
@@ -613,6 +630,8 @@ public sealed class Library
 
         foreach (var (i, _, to) in moves) card.Paths[i] = to;
         card.SetFileName(newName);
+        // 原本沒有網址時，用新檔名再比對一次
+        if (card.Url == null) card.Url = LoadUrl(card.Paths[0], newName);
     }
 
     /// <summary>移動檔案；只改大小寫時先移到暫時名稱，避免被當成同一個路徑。</summary>
@@ -634,7 +653,7 @@ public sealed class Library
     public void RenameChara(Card card, string lastName, string firstName)
     {
         var path = card.Paths[0];
-        CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim());
+        FileUtil.WithWritable(path, () => CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim()));
         card.GameName = CardReader.Read(path).Name ?? "";
         card.RefreshFileInfo();
     }

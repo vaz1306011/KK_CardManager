@@ -382,6 +382,9 @@ public partial class MainWindow : Window
     {
         if (_view == null) return;
         var selected = CardList.SelectedItems.Cast<Card>().ToList();
+        // 會被篩掉的先正常取消選取。直接 Refresh 的話它們的列還留著選取狀態，
+        // 虛擬化回收給別張卡時會把那張卡也選起來，一次離開多張就會變成多選
+        foreach (var c in selected.Where(c => !FilterCard(c))) CardList.SelectedItems.Remove(c);
         _view.Refresh();
         foreach (var c in selected.Where(_view.Contains)) CardList.SelectedItems.Add(c);
         // 等清單重新排版後再捲動；剛 Refresh 完虛擬化面板的狀態還是舊的，直接捲會丟例外

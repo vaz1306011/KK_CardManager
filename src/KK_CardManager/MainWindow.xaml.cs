@@ -1371,8 +1371,8 @@ public partial class MainWindow : Window
 
     private bool _checkingMods;
 
-    /// <summary>右鍵「檢查缺少的模組…」：讀選取卡片用到的 Sideloader 模組，和遊戲 mods 資料夾比對。</summary>
-    private async void CheckMissingMods_Click(object sender, RoutedEventArgs e)
+    /// <summary>右鍵「檢查模組…」：讀選取卡片用到的 Sideloader 模組，和遊戲 mods 資料夾比對，列出缺少與已安裝的模組。</summary>
+    private async void CheckMods_Click(object sender, RoutedEventArgs e)
     {
         var cards = SelectedCards;
         if (cards.Count == 0 || _checkingMods) return;
@@ -1382,20 +1382,20 @@ public partial class MainWindow : Window
         StatusText.Text = "掃描模組中…";
         try
         {
-            var (missing, installedCount) = await Task.Run(() =>
+            var (used, installedCount) = await Task.Run(() =>
             {
                 var installed = ModIndex.Scan(gameRoot, progress);
                 ((IProgress<string>)progress).Report("讀取卡片中…");
                 var usages = cards.Select(c => (c, CardMods.Read(c.Paths[0]))).ToList();
-                return (MissingModChecker.Check(usages, installed), installed.Count);
+                return (ModChecker.Check(usages, installed), installed.Count);
             });
             UpdateStatus();
-            if (missing.Count == 0)
+            if (used.Count == 0)
             {
-                Dialog.Show(this, $"檢查了 {cards.Count} 張卡，沒有缺少模組。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                Dialog.Show(this, $"檢查了 {cards.Count} 張卡，都沒有用到模組。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            new MissingModsWindow(missing, cards.Count, installedCount) { Owner = this }.Show();
+            new ModCheckWindow(used, cards.Count, installedCount) { Owner = this }.Show();
         }
         catch (Exception ex)
         {

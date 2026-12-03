@@ -15,7 +15,7 @@ public sealed record ModUsage(string Guid, string? Property);
 /// 這些記錄是 MessagePack 的 map（ResolveInfo / StudioResolveInfo），GUID 放在 "ModID" 鍵，
 /// 以 bin 原樣存在角色卡、服裝卡的 KKEx 資料和場景卡裡，所以直接在 PNG 後面的資料裡找 "ModID" 鍵就能涵蓋所有卡片種類。
 /// </summary>
-public static partial class CardMods
+public static class CardMods
 {
     /// <summary>MessagePack 的 fixstr "ModID"。</summary>
     private static readonly byte[] ModIdKey = [0xA5, (byte)'M', (byte)'o', (byte)'d', (byte)'I', (byte)'D'];
@@ -96,26 +96,39 @@ public static partial class CardMods
     }
 }
 
+/// <summary>已安裝的模組（manifest.xml 的內容與檔案位置）。</summary>
+public sealed record InstalledMod(string Guid, string? Name, string? Version, string? Author, string Path);
+
 /// <summary>
-/// 遊戲 mods 資料夾裡已安裝的模組（.zipmod / .zip 裡 manifest.xml 的 guid）。
+/// 遊戲 mods 資料夾裡已安裝的模組（.zipmod / .zip 裡的 manifest.xml）。
 /// 讀過的檔案依路徑、大小、修改時間快取起來，第二次掃描只需要列檔案。
 /// </summary>
-public static partial class ModIndex
+public static class ModIndex
 {
     private sealed class CacheEntry
     {
+        /// <summary>快取格式版本，舊版快取沒有名稱等欄位，要重讀。</summary>
+        public int Schema { get; set; }
         public long Size { get; set; }
         public long Modified { get; set; }
         public string? Guid { get; set; }
+        public string? Name { get; set; }
+        public string? Version { get; set; }
+        public string? Author { get; set; }
     }
 
-    private static string CachePath => Path.Combine(
+    private const int CacheSchema = 1;
+
+    private static string CachePath => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KK_CardManager", "mods-cache.json");
 
-    public static string ModsFolder(string gameRoot) => Path.Combine(gameRoot, "mods");
+    public static string ModsFolder(string gameRoot) => System.IO.Path.Combine(gameRoot, "mods");
 
-    /// <summary>掃描遊戲的 mods 資料夾，傳回已安裝模組的 GUID（不分大小寫）。資料夾不存在時丟出 DirectoryNotFoundException。</summary>
-    public static HashSet<string> Scan(string gameRoot, IProgress<string>? progress = null)
+    /// <summary>
+    /// 掃描遊戲的 mods 資料夾，傳回已安裝的模組（GUID 不分大小寫；同一個 GUID 有多個檔案時取路徑排序第一個）。
+    /// 資料夾不存在時丟出 DirectoryNotFoundException。
+    /// </summary>
+    public static Dictionary<string, InstalledMod> Scan(string gameRoot, IProgress<string>? progress = null)
     {
         var folder = ModsFolder(gameRoot);
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException($"找不到模組資料夾：{folder}");
@@ -126,7 +139,6 @@ public static partial class ModIndex
 
         var cache = LoadCache();
         var newCache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
-        var guids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int done = 0;
         var lockObj = new object();
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 4 }, file =>
@@ -136,10 +148,10 @@ public static partial class ModIndex
             {
                 var fi = new FileInfo(file);
                 long modified = fi.LastWriteTimeUtc.Ticks;
-                if (cache.TryGetValue(file, out var c) && c.Size == fi.Length && c.Modified == modified)
+                if (cache.TryGetValue(file, out var c) && c.Schema == CacheSchema && c.Size == fi.Length && c.Modified == modified)
                     entry = c;
                 else
-                    entry = new CacheEntry { Size = fi.Length, Modified = modified, Guid = ReadGuid(file) };
+                    entry = ReadManifest(file, fi.Length, modified);
             }
             catch (Exception)
             {
@@ -148,40 +160,55 @@ public static partial class ModIndex
             lock (lockObj)
             {
                 newCache[file] = entry;
-                if (!string.IsNullOrWhiteSpace(entry.Guid)) guids.Add(entry.Guid);
                 if (++done % 200 == 0) progress?.Report($"掃描模組中…（{done} / {files.Count}）");
             }
         });
 
         SaveCache(newCache);
-        return guids;
+
+        var mods = new Dictionary<string, InstalledMod>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, e) in newCache.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(e.Guid) || mods.ContainsKey(e.Guid)) continue;
+            mods[e.Guid] = new InstalledMod(e.Guid, e.Name, e.Version, e.Author, path);
+        }
+        return mods;
     }
 
-    /// <summary>讀 zip 裡 manifest.xml 的 guid；優先用根目錄那份。</summary>
-    private static string? ReadGuid(string file)
+    /// <summary>讀 zip 裡的 manifest.xml；優先用根目錄那份。</summary>
+    private static CacheEntry ReadManifest(string file, long size, long modified)
     {
+        var entry = new CacheEntry { Schema = CacheSchema, Size = size, Modified = modified };
         try
         {
             using var zip = ZipFile.OpenRead(file);
-            var entry = zip.Entries.FirstOrDefault(e => e.FullName.Equals("manifest.xml", StringComparison.OrdinalIgnoreCase))
-                        ?? zip.Entries.FirstOrDefault(e => e.Name.Equals("manifest.xml", StringComparison.OrdinalIgnoreCase));
-            if (entry == null) return null;
-            using var s = entry.Open();
+            var manifest = zip.Entries.FirstOrDefault(e => e.FullName.Equals("manifest.xml", StringComparison.OrdinalIgnoreCase))
+                           ?? zip.Entries.FirstOrDefault(e => e.Name.Equals("manifest.xml", StringComparison.OrdinalIgnoreCase));
+            if (manifest == null) return entry;
+            using var s = manifest.Open();
             // StreamReader 會依 BOM 判斷 UTF-8 / UTF-16
             using var reader = new StreamReader(s, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             var xml = reader.ReadToEnd();
-            // 有些 manifest 的 XML 格式不完全正確，直接抓 guid 標籤比解析整份 XML 可靠
-            var m = GuidTag().Match(xml);
-            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim() : null;
+            // 有些 manifest 的 XML 格式不完全正確，直接抓標籤比解析整份 XML 可靠
+            entry.Guid = Tag(xml, "guid");
+            entry.Name = Tag(xml, "name");
+            entry.Version = Tag(xml, "version");
+            entry.Author = Tag(xml, "author");
         }
         catch (Exception)
         {
-            return null;
         }
+        return entry;
     }
 
-    [GeneratedRegex(@"<guid>\s*(.*?)\s*</guid>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex GuidTag();
+    /// <summary>manifest 根層級的標籤內容（第一個符合的）；沒有或空白時傳回 null。</summary>
+    private static string? Tag(string xml, string name)
+    {
+        var m = Regex.Match(xml, $@"<{name}>\s*(.*?)\s*</{name}>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!m.Success) return null;
+        var v = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
+        return v.Length > 0 ? v : null;
+    }
 
     private static Dictionary<string, CacheEntry> LoadCache()
     {
@@ -203,7 +230,7 @@ public static partial class ModIndex
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(CachePath)!);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(CachePath)!);
             var temp = CachePath + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(cache));
             File.Move(temp, CachePath, overwrite: true);
@@ -215,10 +242,20 @@ public static partial class ModIndex
     }
 }
 
-/// <summary>一個缺少的模組，以及用到它的卡片。</summary>
-public sealed class MissingMod(string guid)
+/// <summary>卡片用到的一個模組：有沒有安裝，以及用到它的卡片。</summary>
+public sealed class UsedMod(string guid, InstalledMod? installed)
 {
     public string Guid { get; } = guid;
+
+    /// <summary>已安裝的模組；缺少時為 null。</summary>
+    public InstalledMod? Installed { get; } = installed;
+
+    public bool IsMissing => Installed == null;
+    public string StatusText => IsMissing ? "缺少" : "已安裝";
+    public string? Name => Installed?.Name;
+    public string? Version => Installed?.Version;
+    public string? FileName => Installed == null ? null : System.IO.Path.GetFileName(Installed.Path);
+
     public List<Card> Cards { get; } = [];
     public SortedSet<string> Properties { get; } = new(StringComparer.Ordinal);
 
@@ -227,22 +264,26 @@ public sealed class MissingMod(string guid)
     public string PropertyText => string.Join("、", Properties);
 }
 
-public static class MissingModChecker
+public static class ModChecker
 {
-    /// <summary>比對卡片用到的模組和已安裝的模組，傳回缺少的模組（用到的卡多的在前）。</summary>
-    public static List<MissingMod> Check(IEnumerable<(Card Card, IReadOnlyList<ModUsage> Mods)> cards, HashSet<string> installed)
+    /// <summary>
+    /// 比對卡片用到的模組和已安裝的模組，傳回所有用到的模組：缺少的在前，同狀態裡用到的卡多的在前。
+    /// </summary>
+    public static List<UsedMod> Check(IEnumerable<(Card Card, IReadOnlyList<ModUsage> Mods)> cards,
+        IReadOnlyDictionary<string, InstalledMod> installed)
     {
-        var missing = new Dictionary<string, MissingMod>(StringComparer.OrdinalIgnoreCase);
+        var used = new Dictionary<string, UsedMod>(StringComparer.OrdinalIgnoreCase);
         foreach (var (card, mods) in cards)
         foreach (var m in mods)
         {
-            if (installed.Contains(m.Guid)) continue;
-            if (!missing.TryGetValue(m.Guid, out var mm)) missing[m.Guid] = mm = new MissingMod(m.Guid);
-            if (!mm.Cards.Contains(card)) mm.Cards.Add(card);
-            if (m.Property != null) mm.Properties.Add(m.Property);
+            if (!used.TryGetValue(m.Guid, out var um))
+                used[m.Guid] = um = new UsedMod(m.Guid, installed.GetValueOrDefault(m.Guid));
+            if (!um.Cards.Contains(card)) um.Cards.Add(card);
+            if (m.Property != null) um.Properties.Add(m.Property);
         }
-        return missing.Values
-            .OrderByDescending(m => m.CardCount)
+        return used.Values
+            .OrderByDescending(m => m.IsMissing)
+            .ThenByDescending(m => m.CardCount)
             .ThenBy(m => m.Guid, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

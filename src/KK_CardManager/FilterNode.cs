@@ -172,6 +172,31 @@ public sealed class FilterNode : INotifyPropertyChanged
         return added;
     }
 
+    /// <summary>
+    /// 依排序方式重新排列各層的項目節點（沒有 Item 的節點，例如「（未設定）」，固定在最前面）。
+    /// 用 Move 調整位置，不會重建節點，選取和展開狀態都保留。
+    /// </summary>
+    public static void Sort(IEnumerable<FilterNode> roots, TreeSortMode mode)
+    {
+        var byName = StringComparer.CurrentCultureIgnoreCase;
+        foreach (var n in roots.SelectMany(r => r.SelfAndDescendants()))
+        {
+            var kids = n.Children;
+            if (kids.Count < 2) continue;
+            var fixedNodes = kids.Where(c => c.Item == null);
+            var items = kids.Where(c => c.Item != null);
+            var sorted = mode == TreeSortMode.Count
+                ? items.OrderByDescending(c => c.Count).ThenBy(c => c.Label, byName)
+                : items.OrderBy(c => c.Label, byName);
+            var order = fixedNodes.Concat(sorted).ToList();
+            for (int i = 0; i < order.Count; i++)
+            {
+                int from = kids.IndexOf(order[i]);
+                if (from != i) kids.Move(from, i);
+            }
+        }
+    }
+
     /// <summary>重新計算每個節點的卡片數。</summary>
     public static void UpdateCounts(IEnumerable<FilterNode> roots, Library lib, IReadOnlyCollection<Card> cards)
     {

@@ -79,11 +79,18 @@
                 </Grid.ColumnDefinitions>
 
                 <DockPanel Margin="10,0,0,0">
-                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
-                        <TextBox x:Name="TreeSearchBox" TextChanged="TreeSearchBox_TextChanged"
-                                 PreviewKeyDown="TreeSearchBox_PreviewKeyDown" ToolTip="搜尋 tag（Ctrl+Shift+F）" />
-                        <TextBlock x:Name="TreeSearchHint" Text="搜尋 tag" Style="{StaticResource SearchHintStyle}" />
-                    </Grid>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <ComboBox x:Name="TreeSortBox" DockPanel.Dock="Right" Margin="6,0,0,0"
+                                  ToolTip="tag 樹排序方式" SelectionChanged="TreeSortBox_SelectionChanged">
+                            <ComboBoxItem Content="名稱" />
+                            <ComboBoxItem Content="數量" />
+                        </ComboBox>
+                        <Grid>
+                            <TextBox x:Name="TreeSearchBox" TextChanged="TreeSearchBox_TextChanged"
+                                     PreviewKeyDown="TreeSearchBox_PreviewKeyDown" ToolTip="搜尋 tag（Ctrl+Shift+F）" />
+                            <TextBlock x:Name="TreeSearchHint" Text="搜尋 tag" Style="{StaticResource SearchHintStyle}" />
+                        </Grid>
+                    </DockPanel>
                     <TreeView x:Name="FilterTree" SelectedItemChanged="FilterTree_SelectedItemChanged"
                               PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
                               DragOver="FilterTree_DragOver" DragLeave="FilterTree_DragLeave" Drop="FilterTree_Drop"

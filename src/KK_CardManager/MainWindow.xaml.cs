@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         ThumbSize = _settings.ThumbnailSize = thumbSize;
         Card.NameMode = _settings.NameMode;
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
+        TreeSortBox.SelectedIndex = (int)_settings.TreeSortMode;
         RestoreWindowPlacement();
         // 定期把狀態寫回設定檔，程式當掉時也不會遺失這次的狀態（沒有變化就不寫）
         var autoSave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -98,6 +99,13 @@ public partial class MainWindow : Window
         Card.NameMode = _settings.NameMode = mode;
         foreach (var c in _cards) c.NotifyDisplayName();
         if (_sortKey == "name") RefreshView();
+    }
+
+    private void TreeSortBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TreeSortBox.SelectedIndex < 0) return;
+        _settings.TreeSortMode = (TreeSortMode)TreeSortBox.SelectedIndex;
+        FilterNode.Sort(_filterRoots, _settings.TreeSortMode);
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -350,7 +358,10 @@ public partial class MainWindow : Window
 
     private void UpdateCounts()
     {
-        if (_lib != null) FilterNode.UpdateCounts(_filterRoots, _lib, _cards);
+        if (_lib == null) return;
+        FilterNode.UpdateCounts(_filterRoots, _lib, _cards);
+        // 數量變了，依數量排序時順序也要跟著調整；依名稱排序時新加入的項目也要排好
+        FilterNode.Sort(_filterRoots, _settings.TreeSortMode);
     }
 
     #endregion

@@ -45,6 +45,18 @@ public partial class MainWindow : Window
         CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
         ThumbSize = _settings.ThumbnailSize;
         ThumbSlider.Value = ThumbSize;
+        Card.NameMode = _settings.NameMode;
+        NameModeBox.SelectedIndex = (int)_settings.NameMode;
+    }
+
+    private void NameModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NameModeBox.SelectedIndex < 0) return;
+        var mode = (NameMode)NameModeBox.SelectedIndex;
+        if (mode == Card.NameMode) return;
+        Card.NameMode = _settings.NameMode = mode;
+        foreach (var c in _cards) c.NotifyDisplayName();
+        if (_sortKey == "name") RefreshView();
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -134,7 +146,7 @@ public partial class MainWindow : Window
                 Width = 48,
             });
 
-        AddColumn("name", "名稱", new Binding(nameof(Card.FileName)), 380);
+        AddColumn("name", "名稱", new Binding(nameof(Card.DisplayName)), 420);
         AddColumn("size", "大小", new Binding(nameof(Card.SizeText)), 90);
         AddColumn("modified", "最後修改", new Binding(nameof(Card.Modified)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
         AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
@@ -204,7 +216,9 @@ public partial class MainWindow : Window
         if (o is not Card c) return false;
         if (_filter != null && !_filter.Match(c)) return false;
         var q = SearchBox.Text.Trim();
-        return q.Length == 0 || c.FileName.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+        return q.Length == 0
+               || c.FileName.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+               || c.GameName.Contains(q, StringComparison.CurrentCultureIgnoreCase);
     }
 
     /// <summary>重新套用篩選與排序，保留選取與捲動位置。</summary>

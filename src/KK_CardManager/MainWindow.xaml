@@ -33,13 +33,19 @@
         <DockPanel DockPanel.Dock="Top" Margin="10,10,10,6" LastChildFill="False">
             <ComboBox x:Name="SectionBox" Width="130" DisplayMemberPath="Name" SelectionChanged="SectionBox_SelectionChanged" />
             <Grid Width="220" Margin="8,0,0,0">
-                <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" ToolTip="搜尋檔名（Ctrl+F）" />
-                <TextBlock x:Name="SearchHint" Text="搜尋檔名" Margin="12,0,0,0" VerticalAlignment="Center"
+                <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" ToolTip="搜尋角色名或檔案名稱（Ctrl+F）" />
+                <TextBlock x:Name="SearchHint" Text="搜尋名稱" Margin="12,0,0,0" VerticalAlignment="Center"
                            Opacity="0.5" IsHitTestVisible="False" />
             </Grid>
             <TextBlock Text="縮圖" VerticalAlignment="Center" Margin="16,0,6,0" />
             <Slider x:Name="ThumbSlider" Width="120" Minimum="40" Maximum="256" VerticalAlignment="Center"
                     ValueChanged="ThumbSlider_ValueChanged" />
+            <TextBlock Text="名稱" VerticalAlignment="Center" Margin="16,0,6,0" />
+            <ComboBox x:Name="NameModeBox" Width="170" SelectionChanged="NameModeBox_SelectionChanged">
+                <ComboBoxItem Content="角色名(檔案名稱)" />
+                <ComboBoxItem Content="角色名" />
+                <ComboBoxItem Content="檔案名稱" />
+            </ComboBox>
             <Button DockPanel.Dock="Right" Content="遊戲路徑…" Margin="6,0,0,0" Click="GameRoot_Click" />
             <Button DockPanel.Dock="Right" Content="類別設定…" Margin="6,0,0,0" Click="Categories_Click" />
             <Button DockPanel.Dock="Right" Content="重新整理" Click="Reload_Click" ToolTip="重新讀取資料夾（F5）" />

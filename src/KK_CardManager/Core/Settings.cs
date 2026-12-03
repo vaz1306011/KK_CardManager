@@ -39,8 +39,18 @@ public sealed class SectionConfig
         FavoriteFolder ?? (Key is "female" or "male" ? @"作者\#Fevorite" : "");
 }
 
+public enum NameMode
+{
+    /// <summary>遊戲內名稱(檔案名稱)</summary>
+    Both,
+    GameName,
+    FileName,
+}
+
 public sealed class Settings
 {
+    public NameMode NameMode { get; set; } = NameMode.Both;
+
     /// <summary>遊戲根目錄，底下有 UserData。</summary>
     public string GameRoot { get; set; } = "";
 

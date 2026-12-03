@@ -140,6 +140,8 @@ public sealed class Library
         if (!_byKey.TryGetValue(key, out var card))
         {
             card = new Card(key, path);
+            if (Section.CardType == CardType.Chara)
+                card.GameName = CardReader.Read(path).Name ?? "";
             _byKey[key] = card;
             Cards.Add(card);
         }

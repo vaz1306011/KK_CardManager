@@ -12,11 +12,11 @@ public sealed class Dialog : Window
     /// <summary>按下的按鈕索引；直接關閉視窗時是 -1。</summary>
     private int _clicked = -1;
 
-    /// <summary>輸入框，只有 <see cref="Input"/> 會用到。</summary>
-    private readonly TextBox? _input;
+    /// <summary>輸入框，只有 <see cref="Input"/> 和 <see cref="InputFields"/> 會用到。</summary>
+    private readonly List<TextBox> _inputs = [];
 
     private Dialog(string message, string title, IEnumerable<(string Label, bool IsDefault, bool IsCancel)> buttons, MessageBoxImage image,
-        string? input = null)
+        IReadOnlyList<(string? Label, string Value)>? inputs = null)
     {
         Title = title;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -52,18 +52,48 @@ public sealed class Dialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        if (input != null)
+        if (inputs is { Count: > 0 })
         {
-            _input = new TextBox { Text = input, Margin = new Thickness(0, 12, 0, 0), FontSize = 14 };
+            // 有標籤時左邊放標籤、右邊放輸入框
+            var fields = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                var (label, value) = inputs[i];
+                fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var box = new TextBox { Text = value, Margin = new Thickness(0, 8, 0, 0), FontSize = 14 };
+                Grid.SetRow(box, i);
+                Grid.SetColumn(box, 1);
+                if (label != null)
+                {
+                    var tb = new TextBlock
+                    {
+                        Text = label,
+                        FontSize = 14,
+                        Margin = new Thickness(0, 8, 12, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    Grid.SetRow(tb, i);
+                    fields.Children.Add(tb);
+                }
+                else
+                {
+                    Grid.SetColumn(box, 0);
+                    Grid.SetColumnSpan(box, 2);
+                }
+                fields.Children.Add(box);
+                _inputs.Add(box);
+            }
             var stack = new StackPanel();
             stack.Children.Add(scroll);
-            stack.Children.Add(_input);
+            stack.Children.Add(fields);
             Grid.SetColumn(stack, 1);
             body.Children.Add(stack);
             Loaded += (_, _) =>
             {
-                _input.Focus();
-                _input.SelectAll();
+                _inputs[0].Focus();
+                _inputs[0].SelectAll();
             };
         }
         else
@@ -150,11 +180,15 @@ public sealed class Dialog : Window
     }
 
     /// <summary>讓使用者輸入一行文字；取消時傳回 null。</summary>
-    public static string? Input(Window owner, string message, string title, string initial = "")
+    public static string? Input(Window owner, string message, string title, string initial = "") =>
+        InputFields(owner, message, title, [(null, initial)])?[0];
+
+    /// <summary>讓使用者輸入多個欄位（每個欄位可加標籤）；取消時傳回 null。</summary>
+    public static string[]? InputFields(Window owner, string message, string title, IReadOnlyList<(string? Label, string Value)> fields)
     {
         var buttons = new[] { ("確定", true, false), ("取消", false, true) };
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, initial) { Owner = owner };
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, fields) { Owner = owner };
         dlg.ShowDialog();
-        return dlg._clicked == 0 ? dlg._input!.Text : null;
+        return dlg._clicked == 0 ? dlg._inputs.Select(b => b.Text).ToArray() : null;
     }
 }

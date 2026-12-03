@@ -517,6 +517,82 @@ public sealed class Library
 
     #endregion
 
+    #region 改名
+
+    /// <summary>
+    /// 修改檔案名稱：卡片的每個位置（硬連結）都改成同一個新檔名，副檔名維持不變。
+    /// 任何一個位置已經有同名檔案時整個取消；改到一半失敗會把已改的改回來。
+    /// </summary>
+    public void RenameFile(Card card, string newName)
+    {
+        var ext = Path.GetExtension(card.FileName);
+        newName = newName.Trim();
+        if (ext.Length > 0 && newName.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+            newName = newName[..^ext.Length].TrimEnd();
+        if (newName.Length == 0)
+            throw new InvalidOperationException("檔名不能是空的");
+        if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || newName.EndsWith('.'))
+            throw new InvalidOperationException("檔名含有不能使用的字元");
+        newName += ext;
+
+        var moves = new List<(int Index, string From, string To)>();
+        for (int i = 0; i < card.Paths.Count; i++)
+        {
+            var from = card.Paths[i];
+            if (Path.GetFileName(from) == newName) continue;
+            var to = Path.Combine(Path.GetDirectoryName(from)!, newName);
+            bool caseOnly = string.Equals(from, to, StringComparison.OrdinalIgnoreCase);
+            if (!caseOnly && Path.Exists(to))
+                throw new InvalidOperationException($"{Path.GetDirectoryName(from)} 裡已經有「{newName}」了");
+            moves.Add((i, from, to));
+        }
+
+        var done = new List<(string From, string To)>();
+        try
+        {
+            foreach (var (_, from, to) in moves)
+            {
+                MoveFile(from, to);
+                done.Add((from, to));
+            }
+        }
+        catch
+        {
+            foreach (var (from, to) in Enumerable.Reverse(done))
+                try { MoveFile(to, from); } catch (Exception) { }
+            throw;
+        }
+
+        foreach (var (i, _, to) in moves) card.Paths[i] = to;
+        card.SetFileName(newName);
+    }
+
+    /// <summary>移動檔案；只改大小寫時先移到暫時名稱，避免被當成同一個路徑。</summary>
+    private static void MoveFile(string from, string to)
+    {
+        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+        {
+            var tmp = from + ".rename-" + Guid.NewGuid().ToString("N")[..8];
+            File.Move(from, tmp);
+            File.Move(tmp, to);
+        }
+        else
+        {
+            File.Move(from, to);
+        }
+    }
+
+    /// <summary>修改角色名稱：直接改寫卡片檔案內容，所有硬連結會一起更新。</summary>
+    public void RenameChara(Card card, string lastName, string firstName)
+    {
+        var path = card.Paths[0];
+        CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim());
+        card.GameName = CardReader.Read(path).Name ?? "";
+        card.RefreshFileInfo();
+    }
+
+    #endregion
+
     /// <summary>把卡片的所有位置移到資源回收筒。</summary>
     public void Delete(Card card)
     {

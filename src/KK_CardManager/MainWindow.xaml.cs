@@ -742,6 +742,8 @@ public partial class MainWindow : Window
         CardTestMenu.IsEnabled = _lib != null && sel.Count > 0;
         CardTestMenu.Header = sel.Count > 0 && sel.All(c => c.InTest) ? $"移出 {test}" : $"移入 {test}";
         CardTagMenu.IsEnabled = _lib != null && sel.Count > 0 && _lib.Categories.Count > 0;
+        CardRenameFileMenu.IsEnabled = _lib != null && sel.Count == 1;
+        CardRenameCharaMenu.IsEnabled = _lib != null && sel.Count == 1 && sel[0].GameName != null;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -1166,6 +1168,54 @@ public partial class MainWindow : Window
         return File.Exists(rt) ? rt : null;
     }
 
+    private void CardRenameFile_Click(object sender, RoutedEventArgs e) => RenameSelectedFile();
+
+    private void RenameSelectedFile()
+    {
+        if (_lib == null || SelectedCards is not [var card]) return;
+        var name = Path.GetFileNameWithoutExtension(card.FileName);
+        var input = Dialog.Input(this, $"把「{card.FileName}」改名為：", Title, name);
+        if (input == null || input.Trim() == name) return;
+        try
+        {
+            _lib.RenameFile(card, input);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        RefreshView();
+    }
+
+    private void CardRenameChara_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || SelectedCards is not [var card] || card.GameName == null) return;
+        string last, first;
+        try
+        {
+            (last, first) = CharaNameEditor.Read(card.Paths[0]);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var input = Dialog.InputFields(this, $"修改「{card.FileName}」的角色名稱（會直接改寫卡片檔案）：", Title,
+            [("姓", last), ("名", first)]);
+        if (input == null || (input[0].Trim() == last && input[1].Trim() == first)) return;
+        try
+        {
+            _lib.RenameChara(card, input[0], input[1]);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "修改失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        RefreshView();
+    }
+
     private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();
 
     private void DeleteSelected()
@@ -1223,6 +1273,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.T && Keyboard.Modifiers == ModifierKeys.Control)
         {
             ToggleSelectedTest();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None && CardList.IsKeyboardFocusWithin)
+        {
+            RenameSelectedFile();
             e.Handled = true;
         }
         else if (e.Key == Key.Delete && CardList.IsKeyboardFocusWithin)

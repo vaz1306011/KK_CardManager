@@ -12,6 +12,13 @@ public sealed class FilterNode : INotifyPropertyChanged
     public required Func<Card, bool> Match { get; init; }
     public ObservableCollection<FilterNode> Children { get; } = [];
 
+    /// <summary>項目節點才有：所屬類別與項目路徑。</summary>
+    public CategoryConfig? Category { get; init; }
+    public string? Item { get; init; }
+
+    /// <summary>計數用的 key，預設同 <see cref="Key"/>；最愛項目底下的捷徑節點沿用原項目的計數。</summary>
+    public string? CountKey { get; init; }
+
     private int _count;
     public int Count
     {
@@ -50,6 +57,32 @@ public sealed class FilterNode : INotifyPropertyChanged
             new() { Key = "all", Label = "全部", Match = _ => true },
             new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag },
         };
+        if (lib.FavoriteDir != null)
+        {
+            roots.Add(new() { Key = "fav", Label = "★ 最愛卡片", Match = c => c.IsFavorite });
+            var favItems = new FilterNode { Key = "favitem", Label = "★ 最愛項目", Match = lib.HasFavoriteItem };
+            // 底下列出每個最愛項目（例如最愛作者），點了只看那一個
+            var favs = lib.Categories
+                .SelectMany(cat => lib.Items[cat.Name].Where(i => lib.IsFavoriteItem(cat.Name, i)).Select(i => (cat, i)))
+                .ToList();
+            bool multiCat = favs.Select(f => f.cat).Distinct().Count() > 1;
+            foreach (var (cat, it) in favs)
+            {
+                var name = cat.Name;
+                var prefix = it + "\\";
+                favItems.Children.Add(new FilterNode
+                {
+                    Key = $"favitem:{name}:{it}",
+                    CountKey = $"item:{name}:{it}",
+                    Label = (multiCat ? name + "：" : "") + it.Replace('\\', '/'),
+                    Category = cat,
+                    Item = it,
+                    Match = c => c.TagsOf(name).Any(t =>
+                        t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
+                });
+            }
+            roots.Add(favItems);
+        }
 
         foreach (var cat in lib.Categories)
         {
@@ -63,10 +96,13 @@ public sealed class FilterNode : INotifyPropertyChanged
                 var it = item;
                 var prefix = it + "\\";
                 var sep = it.LastIndexOf('\\');
+                var label = sep < 0 ? it : it[(sep + 1)..];
                 var node = new FilterNode
                 {
                     Key = $"item:{name}:{it}",
-                    Label = sep < 0 ? it : it[(sep + 1)..],
+                    Label = label,
+                    Category = cat,
+                    Item = it,
                     Match = c => c.TagsOf(name).Any(t =>
                         t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
                 };
@@ -89,6 +125,8 @@ public sealed class FilterNode : INotifyPropertyChanged
         {
             Inc("all");
             if (!c.HasAnyTag) Inc("untagged");
+            if (c.IsFavorite) Inc("fav");
+            if (lib.HasFavoriteItem(c)) Inc("favitem");
             foreach (var cat in lib.Categories)
             {
                 var tags = c.TagsOf(cat.Name);
@@ -107,6 +145,6 @@ public sealed class FilterNode : INotifyPropertyChanged
         }
 
         foreach (var n in roots.SelectMany(r => r.SelfAndDescendants()))
-            n.Count = counts.TryGetValue(n.Key, out var v) ? v : 0;
+            n.Count = counts.TryGetValue(n.CountKey ?? n.Key, out var v) ? v : 0;
     }
 }

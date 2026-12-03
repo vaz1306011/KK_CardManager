@@ -25,6 +25,7 @@ public partial class CategoryWindow : Window
         Title = $"類別設定 - {section.Name}";
         RootText.Text = root ?? "";
         InboxBox.Text = section.InboxFolder;
+        FavoriteBox.Text = section.EffectiveFavoriteFolder;
         _rows = new ObservableCollection<Row>(section.Categories.Select(c => new Row
         {
             Name = c.Name,
@@ -87,6 +88,12 @@ public partial class CategoryWindow : Window
             if (cats.Any(c => c.Folder.Equals(inbox, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("類別資料夾不能和未分類資料夾相同");
 
+            var fav = FavoriteBox.Text.Trim();
+            fav = fav.Length == 0 ? "" : FileUtil.CheckItemPath(fav);
+            if (fav.Length > 0 && (fav.Equals(inbox, StringComparison.OrdinalIgnoreCase)
+                                   || cats.Any(c => c.Folder.Equals(fav, StringComparison.OrdinalIgnoreCase))))
+                throw new InvalidOperationException("最愛資料夾不能和類別資料夾或未分類資料夾相同");
+
             // 新類別直接在遊戲資料夾建立對應資料夾
             if (_root != null)
                 foreach (var c in cats.Where(c => c.Folder.Length > 0))
@@ -94,6 +101,7 @@ public partial class CategoryWindow : Window
 
             _section.Categories = cats;
             _section.InboxFolder = inbox;
+            _section.FavoriteFolder = fav;
             DialogResult = true;
         }
         catch (Exception ex)

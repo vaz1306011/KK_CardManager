@@ -33,6 +33,33 @@ public static partial class HardLink
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetFileInformationByHandle(SafeFileHandle handle, out ByHandleFileInformation info);
 
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    private static partial SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
+    private static unsafe partial uint GetFinalPathNameByHandle(SafeFileHandle handle, char* buffer, uint length, uint flags);
+
+    /// <summary>解析所有 junction / 符號連結後的真實路徑（檔案或資料夾皆可）。</summary>
+    public static unsafe string GetFinalPath(string path)
+    {
+        const uint shareAll = 7, openExisting = 3, backupSemantics = 0x02000000;
+        using var h = CreateFile(path, 0, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+        if (h.IsInvalid)
+            throw new IOException($"無法開啟：{path}", new Win32Exception(Marshal.GetLastWin32Error()));
+
+        var buf = new char[1024];
+        uint len;
+        fixed (char* p = buf) len = GetFinalPathNameByHandle(h, p, (uint)buf.Length, 0);
+        if (len == 0 || len >= buf.Length)
+            throw new IOException($"無法解析路徑：{path}", new Win32Exception(Marshal.GetLastWin32Error()));
+
+        var s = new string(buf, 0, (int)len);
+        if (s.StartsWith(@"\\?\UNC\")) return @"\\" + s[8..];
+        if (s.StartsWith(@"\\?\")) return s[4..];
+        return s;
+    }
+
     /// <summary>在 <paramref name="linkPath"/> 建立指向 <paramref name="existingFile"/> 的硬連結。</summary>
     public static void Create(string linkPath, string existingFile)
     {

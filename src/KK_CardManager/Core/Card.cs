@@ -42,11 +42,19 @@ public sealed class Card : INotifyPropertyChanged
     public string this[string category] =>
         string.Join("、", TagsOf(category).Select(t => t.Replace('\\', '/')));
 
-    internal void SetTags(Dictionary<string, List<string>> tags)
+    /// <summary>單張卡片的最愛（在最愛資料夾裡有硬連結）。</summary>
+    public bool IsFavorite { get; private set; }
+
+    public string FavoriteText => IsFavorite ? "★" : "☆";
+
+    internal void SetTags(Dictionary<string, List<string>> tags, bool favorite)
     {
         _tags = tags;
+        IsFavorite = favorite;
         OnPropertyChanged("Item[]");
         OnPropertyChanged(nameof(HasAnyTag));
+        OnPropertyChanged(nameof(IsFavorite));
+        OnPropertyChanged(nameof(FavoriteText));
     }
 
     private BitmapImage? _thumbnail;

@@ -27,6 +27,16 @@ public sealed class SectionConfig
     public string InboxFolder { get; set; } = "temp";
 
     public List<CategoryConfig> Categories { get; set; } = [];
+
+    /// <summary>
+    /// 最愛資料夾（相對於區塊根目錄）：裡面的卡片硬連結是最愛卡片，指向項目資料夾的 junction 是最愛項目。
+    /// null 代表沒設定過，用預設值；空字串代表不使用。
+    /// </summary>
+    public string? FavoriteFolder { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string EffectiveFavoriteFolder =>
+        FavoriteFolder ?? (Key is "female" or "male" ? @"作者\#Fevorite" : "");
 }
 
 public sealed class Settings

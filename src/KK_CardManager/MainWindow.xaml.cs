@@ -218,7 +218,7 @@ public partial class MainWindow : Window
         var q = SearchBox.Text.Trim();
         return q.Length == 0
                || c.FileName.Contains(q, StringComparison.CurrentCultureIgnoreCase)
-               || c.GameName.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+               || (c.GameName?.Contains(q, StringComparison.CurrentCultureIgnoreCase) ?? false);
     }
 
     /// <summary>重新套用篩選與排序，保留選取與捲動位置。</summary>

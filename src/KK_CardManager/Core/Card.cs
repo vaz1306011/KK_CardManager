@@ -21,14 +21,17 @@ public sealed class Card : INotifyPropertyChanged
     /// <summary>匯入時間：檔案建立時間（所有硬連結共用）。</summary>
     public DateTime Imported { get; }
 
-    /// <summary>遊戲內讀到的名稱（角色卡的角色名），讀不到時為空字串。</summary>
-    public string GameName { get; internal set; } = "";
+    /// <summary>遊戲內讀到的名稱（角色卡的角色名）。角色名留空時為空字串；沒有角色名的卡（例如場景卡）為 null。</summary>
+    public string? GameName { get; internal set; }
 
     /// <summary>名稱欄的顯示方式，所有卡片共用。</summary>
     public static NameMode NameMode { get; set; } = NameMode.Both;
 
-    /// <summary>依 <see cref="NameMode"/> 組合的名稱；沒有遊戲內名稱時一律顯示檔名。</summary>
-    public string DisplayName => GameName.Length == 0 ? FileName : NameMode switch
+    /// <summary>
+    /// 依 <see cref="NameMode"/> 組合的名稱。角色名留空時和遊戲裡一樣顯示空白，例如「(檔名.png)」；
+    /// 沒有角色名的卡（例如場景卡）一律顯示檔名。
+    /// </summary>
+    public string DisplayName => GameName == null ? FileName : NameMode switch
     {
         NameMode.GameName => GameName,
         NameMode.FileName => FileName,

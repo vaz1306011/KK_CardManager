@@ -222,7 +222,9 @@ public sealed class Library
         }
         foreach (var p in remove)
         {
-            File.Delete(p);
+            // 硬連結共用屬性，唯讀時先拿掉才刪得掉，刪完再把留下的位置設回唯讀
+            FileUtil.WithWritable(p, () => File.Delete(p),
+                restore: () => card.Paths.FirstOrDefault(x => !string.Equals(x, p, StringComparison.OrdinalIgnoreCase)));
             card.Paths.Remove(p);
         }
     }
@@ -634,7 +636,7 @@ public sealed class Library
     public void RenameChara(Card card, string lastName, string firstName)
     {
         var path = card.Paths[0];
-        CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim());
+        FileUtil.WithWritable(path, () => CharaNameEditor.Write(path, lastName.Trim(), firstName.Trim()));
         card.GameName = CardReader.Read(path).Name ?? "";
         card.RefreshFileInfo();
     }

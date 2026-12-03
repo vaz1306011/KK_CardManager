@@ -664,7 +664,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 選取的卡都離開目前的篩選（例如改了 tag）時，改選畫面上看得到的第一張，方便接著處理下一張。
+    /// 選取的卡都離開目前的篩選（例如改了 tag）時，改選完整出現在畫面中的第一張，方便接著處理下一張。
     /// 等清單重新排版後再找，才拿得到新的位置。
     /// </summary>
     private void SelectFirstVisibleIfNone()
@@ -678,8 +678,8 @@ public partial class MainWindow : Window
                 // 從列往上找捲動區域（ListView 裡欄位標題也有自己的 ScrollContentPresenter，不能從上往下找）
                 if (row.FindAncestor<ScrollContentPresenter>() is not { } viewport) continue;
                 var bounds = row.TransformToAncestor(viewport).TransformBounds(new Rect(row.RenderSize));
-                // 上半部被捲掉的那張不算
-                if ((bounds.Top + bounds.Bottom) / 2 < 0) continue;
+                // 只選完整出現在畫面中的，被切到一部分的不算（選了會被捲到頂端對齊）
+                if (bounds.Top < 0 || bounds.Bottom > viewport.ActualHeight) continue;
                 CardList.SelectedItem = CardList.Items[i];
                 if (IsActive) row.Focus();
                 return;

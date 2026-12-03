@@ -339,9 +339,46 @@ public partial class MainWindow : Window
     {
         if (e.NewValue is FilterNode n && n != _filter)
         {
+            if (_filter != null)
+            {
+                _backHistory.Push(_filter.Key);
+                _forwardHistory.Clear();
+            }
             _filter = n;
             Section.LastFilter = n.Key;
             RefreshView();
+        }
+    }
+
+    // 左側節點的瀏覽歷史（存 key，重建樹後節點物件會換掉）；切換區塊時清空
+    private readonly Stack<string> _backHistory = new();
+    private readonly Stack<string> _forwardHistory = new();
+
+    /// <summary>滑鼠側鍵回到上一個 / 下一個左側節點。</summary>
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.XButton1) NavigateHistory(_backHistory, _forwardHistory);
+        else if (e.ChangedButton == MouseButton.XButton2) NavigateHistory(_forwardHistory, _backHistory);
+        else return;
+        e.Handled = true;
+    }
+
+    private void NavigateHistory(Stack<string> from, Stack<string> to)
+    {
+        // 跳過已經不存在的節點（例如項目被刪除）
+        while (from.TryPop(out var key))
+        {
+            if (FindNodePath(_filterRoots, key) is not { } path) continue;
+            var node = path[^1];
+            if (node == _filter) continue;
+            if (_filter != null) to.Push(_filter.Key);
+            foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+            // 先換掉 _filter，讓 SelectedItemChanged 不把這次切換記進歷史
+            _filter = node;
+            Section.LastFilter = node.Key;
+            node.IsSelected = true;
+            RefreshView();
+            return;
         }
     }
 
@@ -896,6 +933,8 @@ public partial class MainWindow : Window
         if (SectionBox.SelectedItem is not SectionConfig s) return;
         _settings.CurrentSection = s.Key;
         _filter = null;
+        _backHistory.Clear();
+        _forwardHistory.Clear();
         _filterRoots = [];
         _ = LoadSectionAsync();
     }

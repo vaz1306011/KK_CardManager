@@ -21,6 +21,7 @@ public partial class CategoryWindow : Window
     public CategoryWindow(Settings settings, SectionConfig section, string? root)
     {
         InitializeComponent();
+        DialogWindow.HideMinMaxButtons(this);
         _settings = settings;
         NestFindBox.IsChecked = settings.NestFindMenu;
         _section = section;

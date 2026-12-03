@@ -350,7 +350,12 @@ public partial class MainWindow : Window
         var selected = CardList.SelectedItems.Cast<Card>().ToList();
         _view.Refresh();
         foreach (var c in selected.Where(_view.Contains)) CardList.SelectedItems.Add(c);
-        if (CardList.SelectedItems.Count > 0) CardList.ScrollIntoView(CardList.SelectedItems[0]);
+        // 等清單重新排版後再捲動；剛 Refresh 完虛擬化面板的狀態還是舊的，直接捲會丟例外
+        if (CardList.SelectedItems.Count > 0 && CardList.SelectedItems[0] is Card first)
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_view.Contains(first)) CardList.ScrollIntoView(first);
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
 
         if (_lib != null)
         {
@@ -517,20 +522,23 @@ public partial class MainWindow : Window
         SetTag(_lib.Categories.First(c => c.Name == picker.Category), item);
     }
 
-    /// <summary>右鍵「新增 tag…」：在所有分類裡搜尋，選既有項目或新增到指定分類。</summary>
+    /// <summary>右鍵「編輯 tag…」：顯示目前的 tag 可拿掉，也可在所有分類裡搜尋新增（每個分類一個），套用到所有選取的卡。</summary>
     private void CardTag_Click(object sender, RoutedEventArgs e)
     {
-        if (_lib == null || SelectedCards.Count == 0) return;
-        var win = new TagSearchWindow(_lib) { Owner = this };
-        if (win.ShowDialog() == true && win.ResultCategory is { } cat)
-            SetTag(cat, win.ResultItem);
+        var cards = SelectedCards;
+        if (_lib == null || cards.Count == 0) return;
+        var win = new TagSearchWindow(_lib, cards) { Owner = this };
+        if (win.ShowDialog() != true) return;
+        // 先記下卡片：第一個分類設完後卡片可能離開目前的篩選、選取被清掉
+        foreach (var (cat, item) in win.Result)
+            SetTag(cat, item, cards);
     }
 
-    /// <summary>把選取的卡在某個類別設成指定項目（null 代表清除）。</summary>
-    private void SetTag(CategoryConfig cat, string? item)
+    /// <summary>把卡（預設是選取的卡）在某個類別設成指定項目（null 代表清除）。</summary>
+    private void SetTag(CategoryConfig cat, string? item, List<Card>? cards = null)
     {
         if (_lib == null) return;
-        var cards = SelectedCards;
+        cards ??= SelectedCards;
         if (cards.Count == 0) return;
 
         // 一個類別只能有一個項目：原本有多個的卡（例如同時在 #Fevorite 和作者資料夾）會被整理成一個
@@ -563,9 +571,48 @@ public partial class MainWindow : Window
         }
         RefreshView();
         UpdatePickerValues();
+        if (item != null) GrowColumnToFit("cat:" + cat.Name);
+        SelectFirstVisibleIfNone();
 
         if (errors.Count > 0)
             Dialog.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+    }
+
+    /// <summary>
+    /// 選取的卡都離開目前的篩選（例如改了 tag）時，改選畫面上看得到的第一張，方便接著處理下一張。
+    /// 等清單重新排版後再找，才拿得到新的位置。
+    /// </summary>
+    private void SelectFirstVisibleIfNone()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (CardList.SelectedItems.Count > 0 || CardList.Items.Count == 0) return;
+            for (int i = 0; i < CardList.Items.Count; i++)
+            {
+                if (CardList.ItemContainerGenerator.ContainerFromIndex(i) is not ListViewItem row || !row.IsVisible) continue;
+                // 從列往上找捲動區域（ListView 裡欄位標題也有自己的 ScrollContentPresenter，不能從上往下找）
+                if (row.FindAncestor<ScrollContentPresenter>() is not { } viewport) continue;
+                var bounds = row.TransformToAncestor(viewport).TransformBounds(new Rect(row.RenderSize));
+                // 上半部被捲掉的那張不算
+                if ((bounds.Top + bounds.Bottom) / 2 < 0) continue;
+                CardList.SelectedItem = CardList.Items[i];
+                if (IsActive) row.Focus();
+                return;
+            }
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>欄位寬度容不下內容時自動加寬（只加寬、不縮窄），量法跟「調整所有欄位至最適大小」相同。</summary>
+    private void GrowColumnToFit(string key)
+    {
+        if (Columns.Columns.FirstOrDefault(c => ColumnKey(c) == key) is not { } col) return;
+        double old = col.ActualWidth;
+        col.Width = old;
+        col.Width = double.NaN;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Columns.Columns.Contains(col)) col.Width = Math.Max(old, col.ActualWidth);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     #endregion

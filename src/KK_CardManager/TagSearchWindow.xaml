@@ -1,22 +1,57 @@
 <Window x:Class="KK_CardManager.TagSearchWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="新增 tag" Height="520" Width="420" MinHeight="300" MinWidth="320"
+        Title="編輯 tag" Height="560" Width="420" MinHeight="320" MinWidth="320"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip">
     <DockPanel Margin="12">
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown" />
+            <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown"
+                     ToolTip="Tab 把目前項目加到上面並清空搜尋，接著輸入下一個；Enter 直接套用" />
             <TextBlock x:Name="FilterHint" Text="搜尋所有分類的項目" Margin="12,0,0,0" VerticalAlignment="Center"
                        Opacity="0.5" IsHitTestVisible="False" />
         </Grid>
+
+        <!-- 目前的 tag 與要加上的 tag，點一下可以拿掉 -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock x:Name="CheckedHint" Text="目前沒有 tag。搜尋後按 Tab 加到這裡，每個分類一個；按 Enter 直接套用"
+                       TextWrapping="Wrap" Opacity="0.5" />
+            <ItemsControl x:Name="CheckedBar">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Margin="0,0,6,4" Padding="8,2" Click="CheckedChip_Click" ToolTip="拿掉">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Category}" Opacity="0.6" Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding Name}" />
+                                <TextBlock Text="✕" Opacity="0.6" Margin="8,0,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button x:Name="OkButton" Content="套用" MinWidth="80" Margin="0,0,6,0" Click="OkButton_Click" />
+            <Button Content="取消" MinWidth="80" IsCancel="True" />
+        </StackPanel>
+
         <Button x:Name="AddButton" DockPanel.Dock="Bottom" HorizontalAlignment="Stretch" Margin="0,8,0,0"
                 Click="AddButton_Click" />
+
         <ListBox x:Name="List" MouseLeftButtonUp="List_MouseLeftButtonUp" KeyDown="List_KeyDown">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding Category}" Opacity="0.6" MinWidth="56" Margin="0,0,10,0" />
-                        <TextBlock Text="{Binding Display}" />
+                        <CheckBox IsChecked="{Binding IsChecked, Mode=OneWay}" IsHitTestVisible="False" Focusable="False"
+                                  MinWidth="0" Margin="0,0,4,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Category}" Opacity="0.6" MinWidth="56" Margin="0,0,10,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Display}" VerticalAlignment="Center" />
                     </StackPanel>
                 </DataTemplate>
             </ListBox.ItemTemplate>

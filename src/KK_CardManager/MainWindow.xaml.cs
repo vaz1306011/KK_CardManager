@@ -1369,6 +1369,45 @@ public partial class MainWindow : Window
 
     private void CardOpenUrl_Click(object sender, RoutedEventArgs e) => OpenUrl(SelectedCards.FirstOrDefault()?.Url);
 
+    private bool _checkingMods;
+
+    /// <summary>右鍵「檢查缺少的模組…」：讀選取卡片用到的 Sideloader 模組，和遊戲 mods 資料夾比對。</summary>
+    private async void CheckMissingMods_Click(object sender, RoutedEventArgs e)
+    {
+        var cards = SelectedCards;
+        if (cards.Count == 0 || _checkingMods) return;
+        _checkingMods = true;
+        var gameRoot = _settings.GameRoot;
+        var progress = new Progress<string>(s => StatusText.Text = s);
+        StatusText.Text = "掃描模組中…";
+        try
+        {
+            var (missing, installedCount) = await Task.Run(() =>
+            {
+                var installed = ModIndex.Scan(gameRoot, progress);
+                ((IProgress<string>)progress).Report("讀取卡片中…");
+                var usages = cards.Select(c => (c, CardMods.Read(c.Paths[0]))).ToList();
+                return (MissingModChecker.Check(usages, installed), installed.Count);
+            });
+            UpdateStatus();
+            if (missing.Count == 0)
+            {
+                Dialog.Show(this, $"檢查了 {cards.Count} 張卡，沒有缺少模組。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            new MissingModsWindow(missing, cards.Count, installedCount) { Owner = this }.Show();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus();
+            Dialog.Show(this, "檢查模組失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _checkingMods = false;
+        }
+    }
+
     /// <summary>右鍵「編輯網站…」：套用到所有選取的卡，預設顯示第一張的網址。</summary>
     private void CardEditUrl_Click(object sender, RoutedEventArgs e)
     {

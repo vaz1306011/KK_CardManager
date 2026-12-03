@@ -280,7 +280,6 @@ public partial class MainWindow : Window
             var p = new TagPicker(cat.Name, Overlay) { Margin = new Thickness(0, 0, 6, 0) };
             SetPickerItems(p);
             p.Toggled += Picker_Toggled;
-            p.Cleared += Picker_Cleared;
             p.Opening += _ => _pickerCards = SelectedCards;
             p.Closed += Picker_Closed;
             _pickers.Add(p);
@@ -663,14 +662,6 @@ public partial class MainWindow : Window
             if (add) lib.AddTag(c, cat, item);
             else lib.RemoveTag(c, cat, item);
         }, add);
-    }
-
-    private void Picker_Cleared(TagPicker picker)
-    {
-        if (_lib == null) return;
-        var lib = _lib;
-        var cat = CategoryOf(picker);
-        ChangeTags(cat, _pickerCards ?? SelectedCards, c => lib.ClearTags(c, cat), false);
     }
 
     private void Picker_Closed(TagPicker picker)

@@ -34,7 +34,8 @@ public sealed class SectionConfig
     public List<CategoryConfig> Categories { get; set; } = [];
 
     /// <summary>
-    /// 最愛資料夾（相對於區塊根目錄）：裡面的卡片硬連結是最愛卡片，指向項目資料夾的 junction 是最愛項目。
+    /// 最愛資料夾（相對於區塊根目錄）：裡面的卡片硬連結是最愛卡片；
+    /// 最愛項目是各類別資料夾底下同名資料夾裡指向項目資料夾的 junction。
     /// null 代表沒設定過，用預設值；空字串代表不使用。
     /// </summary>
     public string? FavoriteFolder { get; set; }

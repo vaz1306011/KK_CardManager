@@ -8,7 +8,7 @@ namespace KK_CardManager.Core;
 /// 資料夾結構本身就是資料：類別資料夾\項目\卡片.png 代表卡片有這個 tag，
 /// 同一張卡的多個位置用硬連結指向同一個實體檔案。
 /// 最愛資料夾（例如 作者\#Fevorite）裡的卡片硬連結代表最愛卡片，
-/// 指向項目資料夾的 junction 代表最愛項目（例如最愛作者）。
+/// 各類別資料夾底下同名資料夾（例如 作品\#Fevorite）裡指向項目資料夾的 junction 代表最愛項目（例如最愛作品）。
 /// </summary>
 public sealed class Library
 {
@@ -120,7 +120,7 @@ public sealed class Library
         var dir = CategoryDir(cat);
         if (!Directory.Exists(dir)) return [];
         return Directory.EnumerateDirectories(dir, "*", Enum)
-            .Where(d => FavoriteDir == null || !IsUnder(d, FavoriteDir))
+            .Where(d => FavoriteDir == null || (!IsUnder(d, FavoriteDir) && !IsUnder(d, ItemFavoriteDir(cat)!)))
             .Select(d => Path.GetRelativePath(dir, d))
             .Where(rel => cat.Folder.Length > 0 || !IsReservedTopFolder(rel))
             .Order(StringComparer.CurrentCultureIgnoreCase)
@@ -151,11 +151,11 @@ public sealed class Library
         return null;
     }
 
-    /// <summary>檔案屬於哪個類別的哪個項目；最愛資料夾裡的檔案不算任何項目。</summary>
+    /// <summary>檔案屬於哪個類別的哪個項目；最愛資料夾（包含各類別的最愛項目資料夾）裡的檔案不算任何項目。</summary>
     private (CategoryConfig Cat, string Item)? Classify(string path)
     {
         var dir = Path.GetDirectoryName(path)!;
-        if (SameDir(dir, FavoriteDir)) return null;
+        if (SameDir(dir, FavoriteDir) || Categories.Any(c => SameDir(dir, ItemFavoriteDir(c)))) return null;
         return ClassifyDir(Path.GetRelativePath(Root, dir));
     }
 
@@ -531,31 +531,79 @@ public sealed class Library
             return false;
         }));
 
-    /// <summary>找出最愛資料夾裡的 junction，對應回類別項目。</summary>
+    /// <summary>
+    /// 類別的最愛項目資料夾：類別資料夾底下和最愛資料夾同名的資料夾，
+    /// 例如最愛資料夾是 作者\#Fevorite 時，最愛作品放在 作品\#Fevorite。沒有設定最愛資料夾時為 null。
+    /// </summary>
+    public string? ItemFavoriteDir(CategoryConfig cat) =>
+        FavoriteDir == null ? null : Path.Combine(CategoryDir(cat), Path.GetFileName(Path.TrimEndingDirectorySeparator(FavoriteDir)));
+
+    /// <summary>
+    /// 找出最愛資料夾和各類別最愛項目資料夾裡的 junction，對應回類別項目。
+    /// 以前所有最愛項目都放在最愛資料夾，放錯類別的 junction 會搬到該類別自己的最愛項目資料夾。
+    /// </summary>
     private void ScanFavoriteItems()
     {
-        if (FavoriteDir == null || !Directory.Exists(FavoriteDir)) return;
+        if (FavoriteDir == null) return;
         string realRoot;
         try { realRoot = HardLink.GetFinalPath(Root); }
         catch (Exception) { return; }
 
-        foreach (var d in new DirectoryInfo(FavoriteDir).EnumerateDirectories())
+        // 各類別自己的資料夾先掃，同一個項目兩邊都有時以放對位置的為準
+        var dirs = Categories.Select(c => ItemFavoriteDir(c)!).Append(FavoriteDir)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(Directory.Exists);
+        var misplaced = new List<(CategoryConfig Cat, string Item, string Link, string Target)>();
+        foreach (var dir in dirs)
         {
-            if (d.LinkTarget == null) continue;
+            foreach (var d in new DirectoryInfo(dir).EnumerateDirectories())
+            {
+                if (d.LinkTarget == null) continue;
+                try
+                {
+                    var target = HardLink.GetFinalPath(d.FullName);
+                    if (ClassifyDir(Path.GetRelativePath(realRoot, target)) is not var (cat, item)) continue;
+                    if (_favoriteItems.ContainsKey((cat.Name, item))) continue;
+                    _favoriteItems[(cat.Name, item)] = d.FullName;
+                    if (!SameDir(dir, ItemFavoriteDir(cat))) misplaced.Add((cat, item, d.FullName, target));
+                }
+                catch (Exception ex)
+                {
+                    Errors.Add($"{d.FullName}：{ex.Message}");
+                }
+            }
+        }
+
+        foreach (var (cat, item, link, target) in misplaced)
+        {
             try
             {
-                var target = HardLink.GetFinalPath(d.FullName);
-                if (ClassifyDir(Path.GetRelativePath(realRoot, target)) is var (cat, item))
-                    _favoriteItems[(cat.Name, item)] = d.FullName;
+                _favoriteItems[(cat.Name, item)] = CreateItemJunction(cat, item, target);
+                Directory.Delete(link);
             }
             catch (Exception ex)
             {
-                Errors.Add($"{d.FullName}：{ex.Message}");
+                Errors.Add($"{link}：無法搬到 {ItemFavoriteDir(cat)}（{ex.Message}）");
             }
         }
     }
 
-    /// <summary>設定項目（例如某個作者）是否為最愛：在最愛資料夾放一個指向項目資料夾的 junction。</summary>
+    /// <summary>在類別的最愛項目資料夾建立指向項目資料夾的 junction，同名時加上編號。</summary>
+    private string CreateItemJunction(CategoryConfig cat, string item, string target)
+    {
+        var dir = ItemFavoriteDir(cat)!;
+        Directory.CreateDirectory(dir);
+        var name = Path.GetFileName(item);
+        var link = Path.Combine(dir, name);
+        for (int i = 2; Path.Exists(link); i++) link = Path.Combine(dir, $"{name} ({i})");
+        HardLink.CreateJunction(link, target);
+        return link;
+    }
+
+    /// <summary>
+    /// 設定項目（例如某個作者）是否為最愛：在該類別的最愛項目資料夾（例如 作品\#Fevorite）
+    /// 放一個指向項目資料夾的 junction。
+    /// </summary>
     public void SetItemFavorite(CategoryConfig cat, string item, bool favorite)
     {
         if (FavoriteDir == null) throw new InvalidOperationException("這個區塊沒有設定最愛資料夾");
@@ -564,12 +612,7 @@ public sealed class Library
         {
             if (_favoriteItems.ContainsKey(key)) return;
             var target = HardLink.GetFinalPath(Path.Combine(CategoryDir(cat), item));
-            Directory.CreateDirectory(FavoriteDir);
-            var name = Path.GetFileName(item);
-            var link = Path.Combine(FavoriteDir, name);
-            for (int i = 2; Path.Exists(link); i++) link = Path.Combine(FavoriteDir, $"{name} ({i})");
-            HardLink.CreateJunction(link, target);
-            _favoriteItems[key] = link;
+            _favoriteItems[key] = CreateItemJunction(cat, item, target);
         }
         else if (_favoriteItems.TryGetValue(key, out var link))
         {

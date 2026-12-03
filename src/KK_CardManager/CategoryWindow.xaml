@@ -26,7 +26,7 @@
                          ToolTip="新匯入的卡會放一份在這裡，和 tag、最愛無關；改名時會一併把原本的資料夾改名" />
                 <TextBlock Grid.Row="1" Text="最愛資料夾" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <TextBox x:Name="FavoriteBox" Grid.Row="1" Grid.Column="1"
-                         ToolTip="裡面的卡片是最愛卡片，指向項目資料夾的 junction 是最愛項目（例如最愛作者）。留空代表不使用" />
+                         ToolTip="裡面的卡片是最愛卡片；最愛項目放在各類別資料夾底下的同名資料夾（例如 作品\#Fevorite）。留空代表不使用" />
                 <CheckBox x:Name="NestFindBox" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
                           Content="右鍵的「尋找相同作者 / 作品」合併到「尋找相同」二級選單"
                           ToolTip="不勾選時每個類別各一項，直接放在右鍵選單第一層" />

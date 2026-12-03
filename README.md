@@ -21,7 +21,7 @@ The folder structure itself is the tag data. There is no separate database, so t
 - Cards without any tag go to the unsorted folder (`temp` by default)
 - **Favorites**: the favorites folder (`作者\#Fevorite` by default) is not an author item but a separate mark
   - A card with a hard link in the favorites folder is a favorite card. Toggle it from the ★ column (Ctrl+D); changing the author doesn't affect it
-  - A junction in the favorites folder that points to an item folder is a favorite item (for example a favorite author). Toggle it by right-clicking the item on the left
+  - A junction pointing to an item folder, inside the same-named favorites folder of that item's category (for example `作者\#Fevorite` or `作品\#Fevorite`), is a favorite item (for example a favorite author or work). Toggle it by right-clicking the item on the left. Favorite items of other categories that used to be in `作者\#Fevorite` are moved automatically
 
 ## Features
 

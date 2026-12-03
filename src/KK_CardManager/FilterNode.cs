@@ -82,10 +82,11 @@ public sealed class FilterNode : INotifyPropertyChanged
         };
         roots.Add(new() { Key = "test", Label = "新的卡片", Match = c => c.InTest });
         if (lib.FavoriteDir != null)
-        {
             roots.Add(new() { Key = "fav", Label = "最愛卡片", Match = c => c.IsFavorite, IsStarred = true });
+        if (lib.Section.CardType == CardType.Chara)
+            roots.Add(new() { Key = "kks", Label = "KKS 卡片", Match = c => c.IsSunshine });
+        if (roots.Count > 2)
             roots.Add(new() { Key = "sep:fav", Label = "", Match = _ => false, IsSeparator = true });
-        }
 
         roots.Add(new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag });
 
@@ -206,6 +207,7 @@ public sealed class FilterNode : INotifyPropertyChanged
             if (!c.HasAnyTag) Inc("untagged");
             if (c.IsFavorite) Inc("fav");
             if (c.InTest) Inc("test");
+            if (c.IsSunshine) Inc("kks");
             foreach (var cat in lib.Categories)
             {
                 var tags = c.TagsOf(cat.Name);

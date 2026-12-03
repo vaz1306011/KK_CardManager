@@ -549,7 +549,7 @@ public sealed class Library
             var name = Path.GetFileName(item);
             var link = Path.Combine(FavoriteDir, name);
             for (int i = 2; Path.Exists(link); i++) link = Path.Combine(FavoriteDir, $"{name} ({i})");
-            CreateJunction(link, target);
+            HardLink.CreateJunction(link, target);
             _favoriteItems[key] = link;
         }
         else if (_favoriteItems.TryGetValue(key, out var link))
@@ -560,24 +560,6 @@ public sealed class Library
             Directory.Delete(link);
             _favoriteItems.Remove(key);
         }
-    }
-
-    private static void CreateJunction(string link, string target)
-    {
-        var psi = new ProcessStartInfo("cmd.exe")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-        };
-        foreach (var a in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        var err = p.StandardError.ReadToEnd();
-        p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0 || !Directory.Exists(link))
-            throw new IOException($"無法建立 junction：{link}\n{err.Trim()}");
     }
 
     private sealed class ItemKeyComparer : IEqualityComparer<(string Cat, string Item)>

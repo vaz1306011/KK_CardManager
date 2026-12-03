@@ -52,14 +52,20 @@ public static partial class SiteUrl
     public static bool IsWebUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
-    /// <summary>寫入網址（空字串代表清除），不改動檔案 / 資料夾的修改時間；唯讀的檔案寫完會設回唯讀。</summary>
+    /// <summary>
+    /// 寫入網址（空字串代表清除），不改動檔案 / 資料夾的修改時間。
+    /// 唯讀的檔案 / 資料夾無法寫入替代資料流，所以先拿掉唯讀，寫完再設回。
+    /// </summary>
     public static void Write(string path, string url)
     {
         if (Directory.Exists(path))
         {
-            var dirTime = Directory.GetLastWriteTimeUtc(path);
-            File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
-            Directory.SetLastWriteTimeUtc(path, dirTime);
+            FileUtil.WithWritable(path, () =>
+            {
+                var dirTime = Directory.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path + Stream, url, new UTF8Encoding(false));
+                Directory.SetLastWriteTimeUtc(path, dirTime);
+            });
             return;
         }
         FileUtil.WithWritable(path, () =>

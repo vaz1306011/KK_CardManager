@@ -32,7 +32,7 @@ public static class FileUtil
     }
 
     /// <summary>
-    /// 檔案是唯讀時先拿掉唯讀再執行 <paramref name="action"/>，完成後設回唯讀。
+    /// 檔案 / 資料夾是唯讀時先拿掉唯讀再執行 <paramref name="action"/>，完成後設回唯讀。
     /// 硬連結共用屬性，所以刪除後可以由 <paramref name="restore"/> 指定要設回哪個還在的位置（null 代表不用設回）。
     /// </summary>
     public static void WithWritable(string path, Action action, Func<string?>? restore = null)
@@ -51,7 +51,7 @@ public static class FileUtil
         finally
         {
             var target = restore != null ? restore() : path;
-            if (target != null && File.Exists(target))
+            if (target != null && Path.Exists(target))
                 File.SetAttributes(target, File.GetAttributes(target) | FileAttributes.ReadOnly);
         }
     }

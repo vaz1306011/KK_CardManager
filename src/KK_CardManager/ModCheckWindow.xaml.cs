@@ -77,12 +77,12 @@ public partial class ModCheckWindow : Window
             Search([mod]);
     }
 
-    /// <summary>用 Google 搜尋模組 GUID（加上 koikatsu 縮小範圍）。</summary>
+    /// <summary>用 Google 搜尋模組 GUID。</summary>
     private void Search(IEnumerable<UsedMod> mods)
     {
         foreach (var m in mods.Take(MaxSearchTabs))
         {
-            var url = "https://www.google.com/search?q=" + Uri.EscapeDataString($"\"{m.Guid}\" koikatsu");
+            var url = "https://www.google.com/search?q=" + Uri.EscapeDataString(m.Guid);
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

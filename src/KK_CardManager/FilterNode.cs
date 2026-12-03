@@ -16,6 +16,9 @@ public sealed class FilterNode : INotifyPropertyChanged
     public CategoryConfig? Category { get; init; }
     public string? Item { get; init; }
 
+    /// <summary>只畫一條分隔線的節點，不能選取；搜尋時因為沒有名稱會自動藏起來。</summary>
+    public bool IsSeparator { get; init; }
+
     /// <summary>計數用的 key，預設同 <see cref="Key"/>；最愛項目底下的捷徑節點沿用原項目的計數。</summary>
     public string? CountKey { get; init; }
 
@@ -98,6 +101,7 @@ public sealed class FilterNode : INotifyPropertyChanged
                 });
             }
             roots.Add(favItems);
+            roots.Add(new() { Key = "sep:fav", Label = "", Match = _ => false, IsSeparator = true });
         }
 
         roots.Add(new() { Key = "untagged", Label = "沒有任何 tag", Match = c => !c.HasAnyTag });

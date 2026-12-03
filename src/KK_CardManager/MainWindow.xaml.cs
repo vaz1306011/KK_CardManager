@@ -477,9 +477,34 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
     }
 
+    private bool _bringingIntoView;
+
+    /// <summary>
+    /// 捲到節點時只做垂直捲動：名稱很長的節點預設會往右捲到能看到整行，
+    /// 改成用目前畫面左邊的位置重新要求一次，維持原本的水平位置。
+    /// </summary>
     private void FilterTree_RequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
     {
-        if (_treeFirstClick) e.Handled = true;
+        if (_treeFirstClick)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (_bringingIntoView || e.TargetObject is not FrameworkElement target
+            || target.FindAncestor<ScrollContentPresenter>() is not { } viewport) return;
+
+        e.Handled = true;
+        var rect = e.TargetRect.IsEmpty ? new Rect(0, 0, target.ActualWidth, target.ActualHeight) : e.TargetRect;
+        var left = viewport.TranslatePoint(new Point(0, 0), target).X;
+        _bringingIntoView = true;
+        try
+        {
+            target.BringIntoView(new Rect(left, rect.Y, 1, rect.Height));
+        }
+        finally
+        {
+            _bringingIntoView = false;
+        }
     }
 
     // 左側節點的瀏覽歷史（存 key，重建樹後節點物件會換掉）；切換區塊時清空
@@ -970,9 +995,52 @@ public partial class MainWindow : Window
         {
             Dialog.Show(this, "刪除失敗：" + ex.Message, Title);
         }
-        BuildPickers();
-        BuildTree();
+        RefreshTreeItem(cat, item);
         RefreshView();
+    }
+
+    /// <summary>
+    /// 刪除或改名項目後只更新樹上相關的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）：
+    /// 拿掉舊項目和底下子項目的節點，依項目清單補回還在的 / 改名後的節點。
+    /// 展開狀態和選取用 remapKey 對應到新節點；選取的節點不見了就改選原本的上一層。
+    /// </summary>
+    private void RefreshTreeItem(CategoryConfig cat, string item, Func<string, string>? remapKey = null)
+    {
+        if (_lib == null) return;
+        foreach (var p in _pickers) SetPickerItems(p);
+        UpdatePickerValues();
+        remapKey ??= k => k;
+        var catNode = _filterRoots.FirstOrDefault(r => r.Key == "cat:" + cat.Name);
+        var top = catNode?.SelfAndDescendants().FirstOrDefault(n => n.Item?.Equals(item, StringComparison.OrdinalIgnoreCase) == true);
+        var parent = top == null ? null : catNode!.SelfAndDescendants().FirstOrDefault(n => n.Children.Contains(top));
+        if (catNode == null || top == null || parent == null)
+        {
+            BuildPickers();
+            BuildTree(remapKey);
+            return;
+        }
+
+        var expanded = top.SelfAndDescendants()
+            .Where(n => n.IsExpanded).Select(n => remapKey(n.Key)).ToHashSet();
+        var oldFilter = _filter;
+        parent.Children.Remove(top);
+        var added = FilterNode.AddMissingItems(_filterRoots, _lib, cat) ?? [];
+        foreach (var n in added)
+        {
+            n.IsExpanded = expanded.Contains(n.Key);
+            _watchExpanded?.Invoke(n);
+        }
+        ApplyTreeSearch();
+        UpdateCounts();
+
+        if (oldFilter == null || _filterRoots.Any(r => r.SelfAndDescendants().Contains(oldFilter))) return;
+        // 選取的節點被換掉了：改名的選新節點，刪掉的選上一層（不記進瀏覽歷史，舊節點已經不在）
+        var path = FindNodePath(_filterRoots, remapKey(oldFilter.Key));
+        var next = path?[^1] ?? parent;
+        if (path != null) foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+        _filter = next;
+        Section.LastFilter = next.Key;
+        next.IsSelected = true;
     }
 
     private void ItemRename_Click(object sender, RoutedEventArgs e)
@@ -998,18 +1066,15 @@ public partial class MainWindow : Window
         // 樹節點的 key 含有項目路徑，改名後把選取和展開狀態對應到新名稱
         string Remap(string key)
         {
-            foreach (var prefix in new[] { $"item:{cat.Name}:", $"favitem:{cat.Name}:" })
-            {
-                if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                var it = key[prefix.Length..];
-                if (it.Equals(item, StringComparison.OrdinalIgnoreCase)
-                    || it.StartsWith(item + "\\", StringComparison.OrdinalIgnoreCase))
-                    return prefix + newItem + it[item.Length..];
-            }
-            return key;
+            var prefix = $"item:{cat.Name}:";
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)) return key;
+            var it = key[prefix.Length..];
+            return it.Equals(item, StringComparison.OrdinalIgnoreCase)
+                || it.StartsWith(item + "\\", StringComparison.OrdinalIgnoreCase)
+                ? prefix + newItem + it[item.Length..]
+                : key;
         }
-        BuildPickers();
-        BuildTree(Remap);
+        RefreshTreeItem(cat, item, Remap);
         RefreshView();
 
         if (favErrors.Count > 0)
@@ -1027,9 +1092,16 @@ public partial class MainWindow : Window
         {
             Dialog.Show(this, ex.Message, Title);
         }
-        BuildPickers();
-        BuildTree();
-        RefreshView();
+        foreach (var p in _pickers) SetPickerItems(p);
+        UpdateFavoriteTreeItems();
+    }
+
+    /// <summary>最愛項目有變時只更新項目前面的星星和置頂順序，捲動位置和其他節點都不動。</summary>
+    private void UpdateFavoriteTreeItems()
+    {
+        if (_lib == null) return;
+        FilterNode.UpdateFavoriteMarks(_filterRoots, _lib);
+        UpdateCounts(); // 會依最愛重新排序
     }
 
     private void ItemOpenUrl_Click(object sender, RoutedEventArgs e)

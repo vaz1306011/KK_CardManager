@@ -114,22 +114,41 @@
                                 <Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolToVis}}" />
                                 <!-- 要在節點上攔，事件往上傳到樹裡的 ScrollViewer 就已經被處理掉了 -->
                                 <EventSetter Event="RequestBringIntoView" Handler="FilterTree_RequestBringIntoView" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                                        <Setter Property="Focusable" Value="False" />
+                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    </DataTrigger>
+                                </Style.Triggers>
                             </Style>
                         </TreeView.ItemContainerStyle>
                         <TreeView.ItemTemplate>
                             <HierarchicalDataTemplate DataType="{x:Type local:FilterNode}" ItemsSource="{Binding Children}">
-                                <TextBlock Text="{Binding Display}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                                    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                <!-- 每個節點都往右挪一點，展開箭頭和名稱中間才放得下星星 -->
+                                <Grid Margin="6,0,0,0">
+                                    <!-- 星星用負邊距掛在名稱左邊（展開箭頭和名稱中間的空白），名稱才會跟沒有星星的節點對齊 -->
+                                    <TextBlock Text="★" FontSize="15" Margin="-17,0,0,0" VerticalAlignment="Center"
+                                               HorizontalAlignment="Left" Foreground="#FFC83D" IsHitTestVisible="False"
+                                               Visibility="{Binding IsStarred, Converter={StaticResource BoolToVis}}" />
+                                    <TextBlock Text="{Binding Display}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <Separator MinWidth="120" Margin="0,2"
+                                               Visibility="{Binding IsSeparator, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
                             </HierarchicalDataTemplate>
                         </TreeView.ItemTemplate>
                     </TreeView>

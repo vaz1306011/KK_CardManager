@@ -84,6 +84,7 @@ public sealed class Dialog : Window
                 }
                 fields.Children.Add(box);
                 _inputs.Add(box);
+                KeepClearButtonVisible(box);
             }
             var stack = new StackPanel();
             stack.Children.Add(scroll);
@@ -132,6 +133,21 @@ public sealed class Dialog : Window
         root.Children.Add(footer);
         root.Children.Add(body);
         Content = root;
+    }
+
+    /// <summary>
+    /// Fluent 主題的輸入框只在有焦點時顯示清除按鈕；這裡改成只要有文字就顯示
+    /// （直接設定範本內按鈕的 Visibility，優先權高於範本的觸發器）。
+    /// </summary>
+    private static void KeepClearButtonVisible(TextBox box)
+    {
+        void Update()
+        {
+            if (box.Template?.FindName("DeleteButton", box) is UIElement clear)
+                clear.Visibility = box.Text.Length > 0 && box.IsEnabled && !box.IsReadOnly ? Visibility.Visible : Visibility.Collapsed;
+        }
+        box.Loaded += (_, _) => Update();
+        box.TextChanged += (_, _) => Update();
     }
 
     private static (string, Color)? Glyph(MessageBoxImage image) => image switch

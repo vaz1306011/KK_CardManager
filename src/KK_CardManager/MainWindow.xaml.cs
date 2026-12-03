@@ -1001,7 +1001,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// 刪除或改名項目後只更新樹上相關的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）：
-    /// 拿掉舊項目和底下子項目的節點，依項目清單補回還在的 / 改名後的節點，最愛項目節點也跟著更新。
+    /// 拿掉舊項目和底下子項目的節點，依項目清單補回還在的 / 改名後的節點。
     /// 展開狀態和選取用 remapKey 對應到新節點；選取的節點不見了就改選原本的上一層。
     /// </summary>
     private void RefreshTreeItem(CategoryConfig cat, string item, Func<string, string>? remapKey = null)
@@ -1020,13 +1020,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        var favRoot = _filterRoots.FirstOrDefault(r => r.Key == "favitem");
-        var expanded = top.SelfAndDescendants().Concat(favRoot?.Children ?? [])
+        var expanded = top.SelfAndDescendants()
             .Where(n => n.IsExpanded).Select(n => remapKey(n.Key)).ToHashSet();
         var oldFilter = _filter;
         parent.Children.Remove(top);
-        var added = (FilterNode.AddMissingItems(_filterRoots, _lib, cat) ?? [])
-            .Concat(FilterNode.UpdateFavoriteItems(_filterRoots, _lib) ?? []).ToList();
+        var added = FilterNode.AddMissingItems(_filterRoots, _lib, cat) ?? [];
         foreach (var n in added)
         {
             n.IsExpanded = expanded.Contains(n.Key);
@@ -1038,7 +1036,7 @@ public partial class MainWindow : Window
         if (oldFilter == null || _filterRoots.Any(r => r.SelfAndDescendants().Contains(oldFilter))) return;
         // 選取的節點被換掉了：改名的選新節點，刪掉的選上一層（不記進瀏覽歷史，舊節點已經不在）
         var path = FindNodePath(_filterRoots, remapKey(oldFilter.Key));
-        var next = path?[^1] ?? (oldFilter.Key.StartsWith("favitem:") ? favRoot : null) ?? parent;
+        var next = path?[^1] ?? parent;
         if (path != null) foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
         _filter = next;
         Section.LastFilter = next.Key;
@@ -1068,15 +1066,13 @@ public partial class MainWindow : Window
         // 樹節點的 key 含有項目路徑，改名後把選取和展開狀態對應到新名稱
         string Remap(string key)
         {
-            foreach (var prefix in new[] { $"item:{cat.Name}:", $"favitem:{cat.Name}:" })
-            {
-                if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                var it = key[prefix.Length..];
-                if (it.Equals(item, StringComparison.OrdinalIgnoreCase)
-                    || it.StartsWith(item + "\\", StringComparison.OrdinalIgnoreCase))
-                    return prefix + newItem + it[item.Length..];
-            }
-            return key;
+            var prefix = $"item:{cat.Name}:";
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)) return key;
+            var it = key[prefix.Length..];
+            return it.Equals(item, StringComparison.OrdinalIgnoreCase)
+                || it.StartsWith(item + "\\", StringComparison.OrdinalIgnoreCase)
+                ? prefix + newItem + it[item.Length..]
+                : key;
         }
         RefreshTreeItem(cat, item, Remap);
         RefreshView();
@@ -1100,23 +1096,12 @@ public partial class MainWindow : Window
         UpdateFavoriteTreeItems();
     }
 
-    /// <summary>最愛項目有變時只更新「最愛項目」底下的節點，捲動位置和其他節點都不動。</summary>
+    /// <summary>最愛項目有變時只更新項目前面的星星和置頂順序，捲動位置和其他節點都不動。</summary>
     private void UpdateFavoriteTreeItems()
     {
-        if (_lib == null || FilterNode.UpdateFavoriteItems(_filterRoots, _lib) is not { } added)
-        {
-            BuildTree();
-            RefreshView();
-            return;
-        }
-        foreach (var n in added) _watchExpanded?.Invoke(n);
-        ApplyTreeSearch();
-        UpdateCounts();
-        var favRoot = _filterRoots.First(r => r.Key == "favitem");
-        if (_filter == favRoot)
-            RefreshView(); // 「最愛項目」的清單內容跟著變
-        else if (_filter != null && _filter.Key.StartsWith("favitem:") && !favRoot.Children.Contains(_filter))
-            favRoot.IsSelected = true; // 目前選取的最愛項目被移出最愛，改選「最愛項目」（選取變更時會重新整理清單）
+        if (_lib == null) return;
+        FilterNode.UpdateFavoriteMarks(_filterRoots, _lib);
+        UpdateCounts(); // 會依最愛重新排序
     }
 
     private void ItemOpenUrl_Click(object sender, RoutedEventArgs e)

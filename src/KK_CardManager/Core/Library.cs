@@ -520,17 +520,6 @@ public sealed class Library
 
     public bool IsFavoriteItem(string cat, string item) => _favoriteItems.ContainsKey((cat, item));
 
-    /// <summary>卡片的某個項目（或它的上層）是不是最愛項目。</summary>
-    public bool HasFavoriteItem(Card card) =>
-        _favoriteItems.Count > 0 && Categories.Any(cat => card.TagsOf(cat.Name).Any(t =>
-        {
-            var parts = t.Split(Path.DirectorySeparatorChar);
-            for (int i = 1; i <= parts.Length; i++)
-                if (IsFavoriteItem(cat.Name, string.Join(Path.DirectorySeparatorChar, parts[..i])))
-                    return true;
-            return false;
-        }));
-
     /// <summary>
     /// 類別的最愛項目資料夾：類別資料夾底下和最愛資料夾同名的資料夾，
     /// 例如最愛資料夾是 作者\#Fevorite 時，最愛作品放在 作品\#Fevorite。沒有設定最愛資料夾時為 null。

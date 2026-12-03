@@ -19,9 +19,6 @@ public sealed class FilterNode : INotifyPropertyChanged
     /// <summary>只畫一條分隔線的節點，不能選取；搜尋時因為沒有名稱會自動藏起來。</summary>
     public bool IsSeparator { get; init; }
 
-    /// <summary>計數用的 key，預設同 <see cref="Key"/>；最愛項目底下的捷徑節點沿用原項目的計數。</summary>
-    public string? CountKey { get; init; }
-
     private int _count;
     public int Count
     {
@@ -31,7 +28,7 @@ public sealed class FilterNode : INotifyPropertyChanged
 
     public string Display => $"{Label}  ({Count})";
 
-    /// <summary>名稱前面掛一顆星（最愛卡片、最愛項目、被加入最愛的項目），畫在文字左邊不佔位置，名稱才會跟其他節點對齊。</summary>
+    /// <summary>名稱前面掛一顆星（最愛卡片、被加入最愛的項目），畫在文字左邊不佔位置，名稱才會跟其他節點對齊。</summary>
     private bool _isStarred;
     public bool IsStarred
     {
@@ -87,9 +84,6 @@ public sealed class FilterNode : INotifyPropertyChanged
         if (lib.FavoriteDir != null)
         {
             roots.Add(new() { Key = "fav", Label = "最愛卡片", Match = c => c.IsFavorite, IsStarred = true });
-            var favItems = new FilterNode { Key = "favitem", Label = "最愛項目", Match = lib.HasFavoriteItem, IsStarred = true };
-            foreach (var n in FavoriteItemNodes(lib)) favItems.Children.Add(n);
-            roots.Add(favItems);
             roots.Add(new() { Key = "sep:fav", Label = "", Match = _ => false, IsSeparator = true });
         }
 
@@ -115,63 +109,11 @@ public sealed class FilterNode : INotifyPropertyChanged
         return roots;
     }
 
-    /// <summary>「最愛項目」底下的每個最愛項目（例如最愛作者），點了只看那一個。</summary>
-    private static List<FilterNode> FavoriteItemNodes(Library lib)
+    /// <summary>項目加入或移出最愛後更新類別底下項目節點前面的星星（排序時最愛項目會置頂）。</summary>
+    public static void UpdateFavoriteMarks(IEnumerable<FilterNode> roots, Library lib)
     {
-        var favs = lib.Categories
-            .SelectMany(cat => lib.Items[cat.Name].Where(i => lib.IsFavoriteItem(cat.Name, i)).Select(i => (cat, i)))
-            .ToList();
-        bool multiCat = favs.Select(f => f.cat).Distinct().Count() > 1;
-        return favs.Select(f =>
-        {
-            var (cat, it) = f;
-            var name = cat.Name;
-            var prefix = it + "\\";
-            return new FilterNode
-            {
-                Key = $"favitem:{name}:{it}",
-                CountKey = $"item:{name}:{it}",
-                Label = (multiCat ? name + "：" : "") + it.Replace('\\', '/'),
-                Category = cat,
-                Item = it,
-                Match = c => c.TagsOf(name).Any(t =>
-                    t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
-            };
-        }).ToList();
-    }
-
-    /// <summary>
-    /// 最愛項目有變時只更新「最愛項目」底下的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）。
-    /// 已經在的節點保留原本的物件，傳回新加入的節點；找不到「最愛項目」時傳回 null。
-    /// </summary>
-    public static List<FilterNode>? UpdateFavoriteItems(List<FilterNode> roots, Library lib)
-    {
-        if (roots.FirstOrDefault(r => r.Key == "favitem") is not { } favItems) return null;
-        // 類別底下的項目節點跟著更新前面的星星
-        foreach (var n in roots.Where(r => r.Key.StartsWith("cat:")).SelectMany(r => r.SelfAndDescendants()))
+        foreach (var n in roots.SelectMany(r => r.SelfAndDescendants()))
             if (n.Category != null && n.Item != null) n.IsStarred = lib.IsFavoriteItem(n.Category.Name, n.Item);
-        var fresh = FavoriteItemNodes(lib);
-        var keep = favItems.Children.ToDictionary(n => n.Key, StringComparer.OrdinalIgnoreCase);
-        var added = new List<FilterNode>();
-        // 分類數從一個變多個（或反過來）時名稱前綴會變，這種情況整批換掉
-        bool sameLabels = fresh.All(n => !keep.TryGetValue(n.Key, out var old) || old.Label == n.Label);
-        for (int i = favItems.Children.Count - 1; i >= 0; i--)
-            if (!sameLabels || !fresh.Any(n => n.Key.Equals(favItems.Children[i].Key, StringComparison.OrdinalIgnoreCase)))
-                favItems.Children.RemoveAt(i);
-        for (int i = 0; i < fresh.Count; i++)
-        {
-            if (sameLabels && keep.TryGetValue(fresh[i].Key, out var old))
-            {
-                int from = favItems.Children.IndexOf(old);
-                if (from != i) favItems.Children.Move(from, i);
-            }
-            else
-            {
-                favItems.Children.Insert(i, fresh[i]);
-                added.Add(fresh[i]);
-            }
-        }
-        return added;
     }
 
     private static FilterNode ItemNode(Library lib, CategoryConfig cat, string it)
@@ -227,7 +169,7 @@ public sealed class FilterNode : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 依排序方式重新排列各層的項目節點（沒有 Item 的節點，例如「（未設定）」，固定在最前面）。
+    /// 依排序方式重新排列各層的項目節點：沒有 Item 的節點（例如「（未設定）」）固定在最前面，接著是置頂的最愛項目，再來是其他項目。
     /// 用 Move 調整位置，不會重建節點，選取和展開狀態都保留。
     /// </summary>
     public static void Sort(IEnumerable<FilterNode> roots, TreeSortMode mode)
@@ -238,11 +180,12 @@ public sealed class FilterNode : INotifyPropertyChanged
             var kids = n.Children;
             if (kids.Count < 2) continue;
             var fixedNodes = kids.Where(c => c.Item == null);
-            var items = kids.Where(c => c.Item != null);
-            var sorted = mode == TreeSortMode.Count
+            IEnumerable<FilterNode> Sorted(IEnumerable<FilterNode> items) => mode == TreeSortMode.Count
                 ? items.OrderByDescending(c => c.Count).ThenBy(c => c.Label, byName)
                 : items.OrderBy(c => c.Label, byName);
-            var order = fixedNodes.Concat(sorted).ToList();
+            var order = fixedNodes
+                .Concat(Sorted(kids.Where(c => c.Item != null && c.IsStarred)))
+                .Concat(Sorted(kids.Where(c => c.Item != null && !c.IsStarred))).ToList();
             for (int i = 0; i < order.Count; i++)
             {
                 int from = kids.IndexOf(order[i]);
@@ -263,7 +206,6 @@ public sealed class FilterNode : INotifyPropertyChanged
             if (!c.HasAnyTag) Inc("untagged");
             if (c.IsFavorite) Inc("fav");
             if (c.InTest) Inc("test");
-            if (lib.HasFavoriteItem(c)) Inc("favitem");
             foreach (var cat in lib.Categories)
             {
                 var tags = c.TagsOf(cat.Name);
@@ -282,6 +224,6 @@ public sealed class FilterNode : INotifyPropertyChanged
         }
 
         foreach (var n in roots.SelectMany(r => r.SelfAndDescendants()))
-            n.Count = counts.TryGetValue(n.CountKey ?? n.Key, out var v) ? v : 0;
+            n.Count = counts.TryGetValue(n.Key, out var v) ? v : 0;
     }
 }

@@ -8,6 +8,7 @@
     <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>0.2.1</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- ThemeMode（跟隨系統深色 / 淺色）在 .NET 10 仍標為實驗性 -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>

@@ -106,7 +106,13 @@
                       SelectionChanged="CardList_SelectionChanged" MouseDoubleClick="CardList_MouseDoubleClick"
                       PreviewMouseWheel="ShiftWheel_PreviewMouseWheel">
                 <ListView.View>
-                    <GridView x:Name="Columns" />
+                    <GridView x:Name="Columns">
+                        <GridView.ColumnHeaderContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="調整所有欄位至最適大小" Click="AutoFitColumns_Click" />
+                            </ContextMenu>
+                        </GridView.ColumnHeaderContextMenu>
+                    </GridView>
                 </ListView.View>
                 <ListView.ContextMenu>
                     <ContextMenu Opened="CardMenu_Opened">

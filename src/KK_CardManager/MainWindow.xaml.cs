@@ -52,6 +52,32 @@ public partial class MainWindow : Window
         ThumbSize = _settings.ThumbnailSize = thumbSize;
         Card.NameMode = _settings.NameMode;
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
+        RestoreWindowPlacement();
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        if (_settings.Window is not { Width: > 0, Height: > 0 } p) return;
+        // 上次的位置如果已經不在任何螢幕範圍內（例如拔掉外接螢幕），就維持預設置中
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var bounds = new Rect(p.Left, p.Top, p.Width, p.Height);
+        if (!screen.IntersectsWith(bounds) || Rect.Intersect(screen, bounds) is { Width: < 100 } or { Height: < 50 }) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        (Left, Top, Width, Height) = (p.Left, p.Top, p.Width, p.Height);
+        if (p.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowPlacement()
+    {
+        // 最大化或最小化時 Left/Top/Width/Height 不是一般狀態的值，改用 RestoreBounds
+        var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (r.IsEmpty) return;
+        _settings.Window = new WindowPlacement
+        {
+            Left = r.Left, Top = r.Top, Width = r.Width, Height = r.Height,
+            Maximized = WindowState == WindowState.Maximized,
+        };
     }
 
     private void NameModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -71,7 +97,11 @@ public partial class MainWindow : Window
         if (!Directory.Exists(UserData)) ChooseGameRoot();
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e) => SaveSettings();
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        SaveWindowPlacement();
+        SaveSettings();
+    }
 
     private void SaveSettings()
     {
@@ -323,6 +353,26 @@ public partial class MainWindow : Window
         (Section.SortKey, Section.SortDesc) = (_sortKey, _sortDesc);
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         UpdateHeaders();
+    }
+
+    /// <summary>
+    /// 把縮圖以外的欄位改成自動寬度，量完之後再固定成實際寬度，
+    /// 這樣寬度會被記下來，也不會在捲動時一直跟著內容變寬。
+    /// </summary>
+    private void AutoFitColumns_Click(object sender, RoutedEventArgs e)
+    {
+        var cols = Columns.Columns.Where(c => c != _thumbColumn).ToList();
+        foreach (var col in cols)
+        {
+            // 先設成目前寬度再設 NaN，確保寬度有變化、GridView 會重新量測
+            col.Width = col.ActualWidth;
+            col.Width = double.NaN;
+        }
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var col in cols.Where(c => Columns.Columns.Contains(c)))
+                col.Width = col.ActualWidth;
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void UpdateHeaders()

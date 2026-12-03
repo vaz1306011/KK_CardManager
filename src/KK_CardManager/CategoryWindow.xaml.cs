@@ -13,13 +13,16 @@ public partial class CategoryWindow : Window
         public string Folder { get; set; } = "";
     }
 
+    private readonly Settings _settings;
     private readonly SectionConfig _section;
     private readonly string? _root;
     private readonly ObservableCollection<Row> _rows;
 
-    public CategoryWindow(SectionConfig section, string? root)
+    public CategoryWindow(Settings settings, SectionConfig section, string? root)
     {
         InitializeComponent();
+        _settings = settings;
+        NestFindBox.IsChecked = settings.NestFindMenu;
         _section = section;
         _root = root;
         Title = $"類別設定 - {section.Name}";
@@ -116,6 +119,7 @@ public partial class CategoryWindow : Window
             _section.Categories = cats;
             _section.InboxFolder = inbox;
             _section.FavoriteFolder = fav;
+            _settings.NestFindMenu = NestFindBox.IsChecked == true;
             DialogResult = true;
         }
         catch (Exception ex)

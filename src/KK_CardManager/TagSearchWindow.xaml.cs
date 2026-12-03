@@ -145,20 +145,32 @@ public partial class TagSearchWindow : Window
     }
 
     /// <summary>問要新增到哪個分類（只有一個分類時直接用它），加進清單並勾選。</summary>
-    private void AddNew()
+    private bool AddNew()
     {
         var name = FilterText;
-        if (name.Length == 0 || _categories.Count == 0) return;
+        if (name.Length == 0 || _categories.Count == 0) return false;
         int index = _categories.Count == 1
             ? 0
             : Dialog.Choose(this, $"要把「{name}」新增到哪個分類？", Title, _categories.Select(c => c.Name).ToList());
-        if (index < 0) return;
+        if (index < 0) return false;
 
         var entry = new Entry(_categories[index], name, false, isNew: true);
         _items.Insert(0, entry);
         Toggle(entry);
         FilterBox.Clear();
         FilterBox.Focus();
+        return true;
+    }
+
+    /// <summary>把搜尋結果加到上面：有反白的項目就加它，沒有就新增。沒加成時傳回 false。</summary>
+    private bool AddSearchResult()
+    {
+        if (List.SelectedItem is Entry)
+        {
+            CheckHighlighted();
+            return true;
+        }
+        return AddButton.Visibility == Visibility.Visible && AddNew();
     }
 
     /// <summary>跟開啟時比較，只把有變的分類放進結果。</summary>
@@ -194,16 +206,13 @@ public partial class TagSearchWindow : Window
                 e.Handled = true;
                 break;
             case Key.Enter:
-                // 搜尋框空白：套用；有篩選後的項目：勾選它；都沒有：新增
-                if (FilterText.Length == 0) Apply();
-                else if (List.SelectedItem is Entry) CheckHighlighted();
-                else if (AddButton.Visibility == Visibility.Visible) AddNew();
+                // 有搜尋文字就先加到上面，再直接套用
+                if (FilterText.Length == 0 || AddSearchResult()) Apply();
                 e.Handled = true;
                 break;
             case Key.Tab when FilterText.Length > 0 && Keyboard.Modifiers == ModifierKeys.None:
-                // 有搜尋文字時 Tab 跟 Enter 一樣加到上面；空白時維持一般的 Tab 切換焦點
-                if (List.SelectedItem is Entry) CheckHighlighted();
-                else if (AddButton.Visibility == Visibility.Visible) AddNew();
+                // 加到上面並清空搜尋，接著輸入下一個；空白時維持一般的 Tab 切換焦點
+                AddSearchResult();
                 e.Handled = true;
                 break;
         }

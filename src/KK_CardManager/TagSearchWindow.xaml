@@ -6,14 +6,14 @@
     <DockPanel Margin="12">
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
             <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown"
-                     ToolTip="Enter 或 Tab 把目前項目加到上面並清空搜尋；搜尋框空白時按 Enter 套用" />
+                     ToolTip="Tab 把目前項目加到上面並清空搜尋，接著輸入下一個；Enter 直接套用" />
             <TextBlock x:Name="FilterHint" Text="搜尋所有分類的項目" Margin="12,0,0,0" VerticalAlignment="Center"
                        Opacity="0.5" IsHitTestVisible="False" />
         </Grid>
 
         <!-- 目前的 tag 與要加上的 tag，點一下可以拿掉 -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock x:Name="CheckedHint" Text="目前沒有 tag。搜尋後按 Enter 或 Tab 加到這裡，每個分類一個；搜尋框空白時按 Enter 套用"
+            <TextBlock x:Name="CheckedHint" Text="目前沒有 tag。搜尋後按 Tab 加到這裡，每個分類一個；按 Enter 直接套用"
                        TextWrapping="Wrap" Opacity="0.5" />
             <ItemsControl x:Name="CheckedBar">
                 <ItemsControl.ItemsPanel>

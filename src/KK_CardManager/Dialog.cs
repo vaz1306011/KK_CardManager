@@ -12,7 +12,11 @@ public sealed class Dialog : Window
     /// <summary>按下的按鈕索引；直接關閉視窗時是 -1。</summary>
     private int _clicked = -1;
 
-    private Dialog(string message, string title, IEnumerable<(string Label, bool IsDefault, bool IsCancel)> buttons, MessageBoxImage image)
+    /// <summary>輸入框，只有 <see cref="Input"/> 會用到。</summary>
+    private readonly TextBox? _input;
+
+    private Dialog(string message, string title, IEnumerable<(string Label, bool IsDefault, bool IsCancel)> buttons, MessageBoxImage image,
+        string? input = null)
     {
         Title = title;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -48,8 +52,25 @@ public sealed class Dialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        Grid.SetColumn(scroll, 1);
-        body.Children.Add(scroll);
+        if (input != null)
+        {
+            _input = new TextBox { Text = input, Margin = new Thickness(0, 12, 0, 0), FontSize = 14 };
+            var stack = new StackPanel();
+            stack.Children.Add(scroll);
+            stack.Children.Add(_input);
+            Grid.SetColumn(stack, 1);
+            body.Children.Add(stack);
+            Loaded += (_, _) =>
+            {
+                _input.Focus();
+                _input.SelectAll();
+            };
+        }
+        else
+        {
+            Grid.SetColumn(scroll, 1);
+            body.Children.Add(scroll);
+        }
 
         // 按鈕列（和內容區用不同底色區隔，類似 Windows 11 的對話框）
         var buttonPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -126,5 +147,14 @@ public sealed class Dialog : Window
         var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question) { Owner = owner };
         dlg.ShowDialog();
         return dlg._clicked < options.Count ? dlg._clicked : -1;
+    }
+
+    /// <summary>讓使用者輸入一行文字；取消時傳回 null。</summary>
+    public static string? Input(Window owner, string message, string title, string initial = "")
+    {
+        var buttons = new[] { ("確定", true, false), ("取消", false, true) };
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, initial) { Owner = owner };
+        dlg.ShowDialog();
+        return dlg._clicked == 0 ? dlg._input!.Text : null;
     }
 }

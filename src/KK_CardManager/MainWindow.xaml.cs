@@ -300,14 +300,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>重建左側篩選樹，保留展開狀態與目前選取的節點。</summary>
-    private void BuildTree()
+    /// <param name="remapKey">節點 key 有變（例如項目改名）時，把舊 key 對應到新 key。</param>
+    private void BuildTree(Func<string, string>? remapKey = null)
     {
+        remapKey ??= k => k;
         var old = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
-        var selectedKey = _filter?.Key ?? Section.LastFilter ?? "all";
+        var selectedKey = remapKey(_filter?.Key ?? Section.LastFilter ?? "all");
         // 第一次建立（剛開啟或切換區塊）時用上次記下的展開狀態，沒記錄過就展開各類別
         var section = Section;
         HashSet<string>? expanded = old.Count > 0
-            ? old.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet()
+            ? old.Where(n => n.IsExpanded).Select(n => remapKey(n.Key)).ToHashSet()
             : section.ExpandedNodes?.ToHashSet();
 
         var roots = _filterRoots = _lib == null ? [] : FilterNode.Build(_lib);
@@ -880,6 +882,8 @@ public partial class MainWindow : Window
         ItemFavMenu.Header = isItem && _lib!.IsFavoriteItem(node!.Category!.Name, node.Item!)
             ? $"把「{node.Label}」移出最愛"
             : isItem ? $"把「{node!.Label}」加入最愛" : "加入最愛";
+        ItemRenameMenu.IsEnabled = isItem;
+        ItemRenameMenu.Header = isItem ? $"重新命名「{node!.Label}」…" : "重新命名…";
         ItemDeleteMenu.IsEnabled = isItem;
         ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : "刪除這個項目…";
     }
@@ -914,6 +918,47 @@ public partial class MainWindow : Window
         BuildPickers();
         BuildTree();
         RefreshView();
+    }
+
+    private void ItemRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        var sep = item.LastIndexOf('\\');
+        var name = sep < 0 ? item : item[(sep + 1)..];
+        var input = Dialog.Input(this, $"把{cat.Name}「{item.Replace('\\', '/')}」改名為：", Title, name);
+        if (input == null || input.Trim() == name) return;
+
+        string newItem;
+        List<string> favErrors;
+        try
+        {
+            (newItem, favErrors) = _lib.RenameItem(cat, item, input);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // 樹節點的 key 含有項目路徑，改名後把選取和展開狀態對應到新名稱
+        string Remap(string key)
+        {
+            foreach (var prefix in new[] { $"item:{cat.Name}:", $"favitem:{cat.Name}:" })
+            {
+                if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                var it = key[prefix.Length..];
+                if (it.Equals(item, StringComparison.OrdinalIgnoreCase)
+                    || it.StartsWith(item + "\\", StringComparison.OrdinalIgnoreCase))
+                    return prefix + newItem + it[item.Length..];
+            }
+            return key;
+        }
+        BuildPickers();
+        BuildTree(Remap);
+        RefreshView();
+
+        if (favErrors.Count > 0)
+            Dialog.Show(this, "改名完成，但以下最愛項目無法重建，請重新加入最愛：\n" + string.Join("\n", favErrors), Title);
     }
 
     private void ItemFav_Click(object sender, RoutedEventArgs e)

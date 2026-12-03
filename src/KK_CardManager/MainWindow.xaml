@@ -87,6 +87,8 @@
                     <TreeView x:Name="FilterTree" SelectedItemChanged="FilterTree_SelectedItemChanged"
                               PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
                               DragOver="FilterTree_DragOver" DragLeave="FilterTree_DragLeave" Drop="FilterTree_Drop"
+                              PreviewMouseLeftButtonDown="FilterTree_PreviewMouseLeftButtonDown"
+                              RequestBringIntoView="FilterTree_RequestBringIntoView"
                               PreviewMouseWheel="Wheel_PreviewMouseWheel">
                         <TreeView.ContextMenu>
                             <ContextMenu Opened="TreeMenu_Opened">

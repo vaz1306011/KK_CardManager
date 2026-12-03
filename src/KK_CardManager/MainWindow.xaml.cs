@@ -119,10 +119,17 @@ public partial class MainWindow : Window
         _cards = new ObservableCollection<Card>(lib?.Cards ?? []);
         _view = (ListCollectionView)CollectionViewSource.GetDefaultView(_cards);
         _view.Filter = FilterCard;
-        _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         CardList.ItemsSource = _view;
 
+        // 先建欄位，才知道上次排序的欄位（最愛、tag 類別）這個區塊還有沒有
+        (_sortKey, _sortDesc) = (Section.SortKey, Section.SortDesc);
         BuildColumns();
+        if (!Columns.Columns.Any(c => c.Header is GridViewColumnHeader { Tag: string k } && k == _sortKey))
+        {
+            (_sortKey, _sortDesc) = ("imported", true);
+            UpdateHeaders();
+        }
+        _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         BuildPickers();
         BuildTree();
         RefreshView();
@@ -263,6 +270,7 @@ public partial class MainWindow : Window
         if (e.OriginalSource is not GridViewColumnHeader { Tag: string key } || _view == null) return;
         _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported";
         _sortKey = key;
+        (Section.SortKey, Section.SortDesc) = (_sortKey, _sortDesc);
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         UpdateHeaders();
     }

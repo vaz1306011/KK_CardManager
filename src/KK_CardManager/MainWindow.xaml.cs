@@ -572,6 +572,15 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>按住 Shift 時滾輪改成左右捲動。</summary>
+    private void ShiftWheel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Shift || sender is not DependencyObject d) return;
+        if (d.FindDescendant<ScrollViewer>() is not { } sv) return;
+        sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
     private void SectionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SectionBox.SelectedItem is not SectionConfig s) return;

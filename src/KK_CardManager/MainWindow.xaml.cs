@@ -270,7 +270,10 @@ public partial class MainWindow : Window
         {
             var p = new TagPicker(cat.Name, Overlay) { Margin = new Thickness(0, 0, 6, 0) };
             SetPickerItems(p);
-            p.Chosen += Picker_Chosen;
+            p.Toggled += Picker_Toggled;
+            p.Cleared += Picker_Cleared;
+            p.Opening += _ => _pickerCards = SelectedCards;
+            p.Closed += Picker_Closed;
             _pickers.Add(p);
         }
         TagBar.ItemsSource = _pickers.ToList();
@@ -604,63 +607,80 @@ public partial class MainWindow : Window
         UpdateStatus();
     }
 
+    /// <summary>
+    /// tag 選單打開時要改的卡。勾了 tag 後卡片可能離開目前的篩選、選取被換掉，
+    /// 所以打開時先記下來，關閉前都改這幾張。
+    /// </summary>
+    private List<Card>? _pickerCards;
+
     private void UpdatePickerValues()
     {
-        var sel = SelectedCards;
+        var sel = _pickerCards ?? SelectedCards;
         TagBar.IsEnabled = sel.Count > 0;
         foreach (var p in _pickers)
-        {
-            var values = sel.Select(c => c[p.Category]).Distinct().ToList();
-            p.SetValue(values.Count switch
-            {
-                0 => null,
-                1 => values[0].Length == 0 ? "（無）" : values[0],
-                _ => "（多個）",
-            });
-        }
+            p.SetSelection(sel.Select(c => c.TagsOf(p.Category)).ToList());
     }
 
-    private void Picker_Chosen(TagPicker picker, string? item)
+    private CategoryConfig CategoryOf(TagPicker picker) => _lib!.Categories.First(c => c.Name == picker.Category);
+
+    private void Picker_Toggled(TagPicker picker, string item, bool add)
     {
         if (_lib == null) return;
-        SetTag(_lib.Categories.First(c => c.Name == picker.Category), item);
+        var lib = _lib;
+        var cat = CategoryOf(picker);
+        ChangeTags(cat, _pickerCards ?? SelectedCards, c =>
+        {
+            if (add) lib.AddTag(c, cat, item);
+            else lib.RemoveTag(c, cat, item);
+        }, add);
     }
 
-    /// <summary>右鍵「編輯 tag…」：顯示目前的 tag 可拿掉，也可在所有分類裡搜尋新增（每個分類一個），套用到所有選取的卡。</summary>
+    private void Picker_Cleared(TagPicker picker)
+    {
+        if (_lib == null) return;
+        var lib = _lib;
+        var cat = CategoryOf(picker);
+        ChangeTags(cat, _pickerCards ?? SelectedCards, c => lib.ClearTags(c, cat), false);
+    }
+
+    private void Picker_Closed(TagPicker picker)
+    {
+        _pickerCards = null;
+        UpdatePickerValues();
+        SelectFirstVisibleIfNone();
+    }
+
+    /// <summary>右鍵「編輯 tag…」：顯示目前的 tag 可拿掉，也可在所有分類裡搜尋新增（每個分類可以多個），套用到所有選取的卡。</summary>
     private void CardTag_Click(object sender, RoutedEventArgs e)
     {
         var cards = SelectedCards;
         if (_lib == null || cards.Count == 0) return;
-        var win = new TagSearchWindow(_lib, cards) { Owner = this };
+        var lib = _lib;
+        var win = new TagSearchWindow(lib, cards) { Owner = this };
         if (win.ShowDialog() != true) return;
         // 先記下卡片：第一個分類設完後卡片可能離開目前的篩選、選取被清掉
-        foreach (var (cat, item) in win.Result)
-            SetTag(cat, item, cards);
+        foreach (var g in win.Result.GroupBy(r => r.Category))
+        {
+            var changes = g.ToList();
+            // 先加再拿，換項目時卡片不會先被放回未分類資料夾
+            ChangeTags(g.Key, cards, c =>
+            {
+                foreach (var (_, item, _) in changes.Where(x => x.Add)) lib.AddTag(c, g.Key, item);
+                foreach (var (_, item, _) in changes.Where(x => !x.Add)) lib.RemoveTag(c, g.Key, item);
+            }, changes.Any(x => x.Add));
+        }
     }
 
-    /// <summary>把卡（預設是選取的卡）在某個類別設成指定項目（null 代表清除）。</summary>
-    private void SetTag(CategoryConfig cat, string? item, List<Card>? cards = null)
+    /// <summary>對每張卡做 tag 變更，再更新左側樹、選單和清單。</summary>
+    private void ChangeTags(CategoryConfig cat, List<Card> cards, Action<Card> change, bool added)
     {
-        if (_lib == null) return;
-        cards ??= SelectedCards;
-        if (cards.Count == 0) return;
-
-        // 一個類別只能有一個項目：原本有多個的卡（例如同時在 #Fevorite 和作者資料夾）會被整理成一個
-        var multi = cards.Where(c => c.TagsOf(cat.Name).Count > 1).ToList();
-        if (multi.Count > 0)
-        {
-            var sample = string.Join("\n", multi.Take(5).Select(c => $"{c.FileName}：{c[cat.Name]}"));
-            var r = Dialog.Show(this,
-                $"有 {multi.Count} 張卡在「{cat.Name}」裡有多個項目，設定後只會留下{(item == null ? "未分類" : $"「{item}」")}：\n\n{sample}\n\n確定要繼續嗎？",
-                Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-            if (r != MessageBoxResult.OK) return;
-        }
+        if (_lib == null || cards.Count == 0) return;
 
         int itemCount = _lib.Items[cat.Name].Count;
         var errors = new List<string>();
         foreach (var c in cards)
         {
-            try { _lib.SetTag(c, cat, item); }
+            try { change(c); }
             catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
         }
 
@@ -675,8 +695,9 @@ public partial class MainWindow : Window
         }
         RefreshView();
         UpdatePickerValues();
-        if (item != null) GrowColumnToFit("cat:" + cat.Name);
-        SelectFirstVisibleIfNone();
+        if (added) GrowColumnToFit("cat:" + cat.Name);
+        // 選單還開著時先不換選取，關閉時再選（換選取會把焦點移走、關掉選單）
+        if (_pickerCards == null) SelectFirstVisibleIfNone();
 
         if (errors.Count > 0)
             Dialog.Show(this, "部分卡片設定失敗：\n" + string.Join("\n", errors.Take(20)), Title);

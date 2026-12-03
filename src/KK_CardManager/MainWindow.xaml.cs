@@ -995,9 +995,54 @@ public partial class MainWindow : Window
         {
             Dialog.Show(this, "刪除失敗：" + ex.Message, Title);
         }
-        BuildPickers();
-        BuildTree();
+        RefreshTreeItem(cat, item);
         RefreshView();
+    }
+
+    /// <summary>
+    /// 刪除或改名項目後只更新樹上相關的節點，不整棵重建（重建會捲回最上面，項目多時也會卡一下）：
+    /// 拿掉舊項目和底下子項目的節點，依項目清單補回還在的 / 改名後的節點，最愛項目節點也跟著更新。
+    /// 展開狀態和選取用 remapKey 對應到新節點；選取的節點不見了就改選原本的上一層。
+    /// </summary>
+    private void RefreshTreeItem(CategoryConfig cat, string item, Func<string, string>? remapKey = null)
+    {
+        if (_lib == null) return;
+        foreach (var p in _pickers) SetPickerItems(p);
+        UpdatePickerValues();
+        remapKey ??= k => k;
+        var catNode = _filterRoots.FirstOrDefault(r => r.Key == "cat:" + cat.Name);
+        var top = catNode?.SelfAndDescendants().FirstOrDefault(n => n.Item?.Equals(item, StringComparison.OrdinalIgnoreCase) == true);
+        var parent = top == null ? null : catNode!.SelfAndDescendants().FirstOrDefault(n => n.Children.Contains(top));
+        if (catNode == null || top == null || parent == null)
+        {
+            BuildPickers();
+            BuildTree(remapKey);
+            return;
+        }
+
+        var favRoot = _filterRoots.FirstOrDefault(r => r.Key == "favitem");
+        var expanded = top.SelfAndDescendants().Concat(favRoot?.Children ?? [])
+            .Where(n => n.IsExpanded).Select(n => remapKey(n.Key)).ToHashSet();
+        var oldFilter = _filter;
+        parent.Children.Remove(top);
+        var added = (FilterNode.AddMissingItems(_filterRoots, _lib, cat) ?? [])
+            .Concat(FilterNode.UpdateFavoriteItems(_filterRoots, _lib) ?? []).ToList();
+        foreach (var n in added)
+        {
+            n.IsExpanded = expanded.Contains(n.Key);
+            _watchExpanded?.Invoke(n);
+        }
+        ApplyTreeSearch();
+        UpdateCounts();
+
+        if (oldFilter == null || _filterRoots.Any(r => r.SelfAndDescendants().Contains(oldFilter))) return;
+        // 選取的節點被換掉了：改名的選新節點，刪掉的選上一層（不記進瀏覽歷史，舊節點已經不在）
+        var path = FindNodePath(_filterRoots, remapKey(oldFilter.Key));
+        var next = path?[^1] ?? (oldFilter.Key.StartsWith("favitem:") ? favRoot : null) ?? parent;
+        if (path != null) foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+        _filter = next;
+        Section.LastFilter = next.Key;
+        next.IsSelected = true;
     }
 
     private void ItemRename_Click(object sender, RoutedEventArgs e)
@@ -1033,8 +1078,7 @@ public partial class MainWindow : Window
             }
             return key;
         }
-        BuildPickers();
-        BuildTree(Remap);
+        RefreshTreeItem(cat, item, Remap);
         RefreshView();
 
         if (favErrors.Count > 0)

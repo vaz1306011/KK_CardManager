@@ -537,10 +537,11 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (CardList.SelectedItems.Count > 0 || CardList.Items.Count == 0) return;
-            if (CardList.FindDescendant<ScrollContentPresenter>() is not { } viewport) return;
             for (int i = 0; i < CardList.Items.Count; i++)
             {
                 if (CardList.ItemContainerGenerator.ContainerFromIndex(i) is not ListViewItem row || !row.IsVisible) continue;
+                // 從列往上找捲動區域（ListView 裡欄位標題也有自己的 ScrollContentPresenter，不能從上往下找）
+                if (row.FindAncestor<ScrollContentPresenter>() is not { } viewport) continue;
                 var bounds = row.TransformToAncestor(viewport).TransformBounds(new Rect(row.RenderSize));
                 // 上半部被捲掉的那張不算
                 if ((bounds.Top + bounds.Bottom) / 2 < 0) continue;

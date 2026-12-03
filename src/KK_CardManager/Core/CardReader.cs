@@ -14,13 +14,17 @@ public enum CardType
     Scene,
 }
 
-public sealed record CardInfo(CardType Type, string? Name);
+/// <param name="IsSunshine">Koikatsu Sunshine 的角色卡（【KoiKatuCharaSun】），KK 遊戲讀不進來。</param>
+public sealed record CardInfo(CardType Type, string? Name, bool IsSunshine = false);
 
 /// <summary>
 /// 讀取 KK 卡片：PNG 圖片後面接著遊戲資料，從 IEND 之後判斷卡片種類並讀出角色名。
 /// </summary>
 public static class CardReader
 {
+    public const string CharaMarker = "【KoiKatuChara】";
+    public const string SunshineMarker = "【KoiKatuCharaSun】";
+
     public static CardInfo Read(string path)
     {
         try
@@ -39,7 +43,7 @@ public static class CardReader
                 if (TryReadString(br, out var marker))
                 {
                     if (marker.StartsWith("【KoiKatuChara", StringComparison.Ordinal))
-                        return new CardInfo(CardType.Chara, TryReadCharaName(br));
+                        return new CardInfo(CardType.Chara, TryReadCharaName(br), marker == SunshineMarker);
                     if (marker.StartsWith("【KoiKatuClothes", StringComparison.Ordinal))
                         return new CardInfo(CardType.Coordinate, null);
                 }

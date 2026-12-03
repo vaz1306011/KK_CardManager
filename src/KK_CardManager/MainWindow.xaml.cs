@@ -257,6 +257,8 @@ public partial class MainWindow : Window
             });
 
         AddColumn("name", "名稱", new Binding(nameof(Card.DisplayName)), 420);
+        if (_lib?.Section.CardType == CardType.Chara)
+            AddColumn("game", "類型", new Binding(nameof(Card.GameText)), 70);
         AddColumn("size", "大小", new Binding(nameof(Card.SizeText)), 90);
         AddColumn("modified", "最後修改", new Binding(nameof(Card.Modified)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
         AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);

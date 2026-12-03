@@ -35,6 +35,23 @@ public sealed class Card : INotifyPropertyChanged
 
     private string? _gameName;
 
+    private bool _isSunshine;
+
+    /// <summary>Koikatsu Sunshine 的角色卡，KK 遊戲讀不進來，要先轉成 KK 卡。</summary>
+    public bool IsSunshine
+    {
+        get => _isSunshine;
+        internal set
+        {
+            _isSunshine = value;
+            OnPropertyChanged(nameof(IsSunshine));
+            OnPropertyChanged(nameof(GameText));
+        }
+    }
+
+    /// <summary>類型欄：角色卡顯示 KK 或 KKS。</summary>
+    public string GameText => IsSunshine ? "KKS" : "KK";
+
     /// <summary>名稱欄的顯示方式，所有卡片共用。</summary>
     public static NameMode NameMode { get; set; } = NameMode.Both;
 

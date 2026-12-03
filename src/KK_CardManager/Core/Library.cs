@@ -170,7 +170,11 @@ public sealed class Library
         {
             card = new Card(key, path);
             if (Section.CardType == CardType.Chara)
-                card.GameName = CardReader.Read(path).Name ?? "";
+            {
+                var info = CardReader.Read(path);
+                card.GameName = info.Name ?? "";
+                card.IsSunshine = info.IsSunshine;
+            }
             card.Url = LoadUrl(path, card.FileName);
             _byKey[key] = card;
             Cards.Add(card);

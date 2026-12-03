@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace KK_CardManager;
@@ -20,11 +21,18 @@ public partial class TagPicker : UserControl
 
     public string Category { get; }
 
-    public TagPicker(string category)
+    /// <summary>下拉面板要放進去的疊加層（主視窗最上層的 Canvas）。</summary>
+    private readonly Canvas _overlay;
+
+    public TagPicker(string category, Canvas overlay)
     {
         InitializeComponent();
         Category = category;
         CaptionText.Text = category;
+        _overlay = overlay;
+        ((Grid)Content).Children.Remove(DropPanel);
+        DropPanel.IsKeyboardFocusWithinChanged += DropPanel_IsKeyboardFocusWithinChanged;
+        Unloaded += (_, _) => Toggle.IsChecked = false;
     }
 
     /// <summary>設定項目清單，最愛項目排在最前面並加上 ★。</summary>
@@ -41,12 +49,68 @@ public partial class TagPicker : UserControl
 
     private static string Display(string item) => item.Replace('\\', '/');
 
-    private void Pop_Opened(object? sender, EventArgs e)
+    #region 下拉面板開關
+
+    private Window? _window;
+
+    private void Toggle_Checked(object sender, RoutedEventArgs e)
     {
+        if (_overlay.Parent is not Visual root || !root.IsAncestorOf(Toggle))
+        {
+            Toggle.IsChecked = false;
+            return;
+        }
+        // 放在按鈕正下方，超出視窗右緣時往左移
+        var pos = Toggle.TransformToVisual(_overlay).Transform(new Point(0, Toggle.ActualHeight));
+        Canvas.SetLeft(DropPanel, Math.Max(0, Math.Min(pos.X, _overlay.ActualWidth - DropPanel.Width)));
+        Canvas.SetTop(DropPanel, pos.Y);
+        _overlay.Children.Add(DropPanel);
+
+        _window = Window.GetWindow(this);
+        if (_window != null)
+        {
+            _window.PreviewMouseDown += Window_PreviewMouseDown;
+            _window.Deactivated += Window_Deactivated;
+        }
+
         FilterBox.Text = "";
         ApplyFilter();
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FilterBox.Focus());
     }
+
+    private void Toggle_Unchecked(object sender, RoutedEventArgs e)
+    {
+        if (_window != null)
+        {
+            _window.PreviewMouseDown -= Window_PreviewMouseDown;
+            _window.Deactivated -= Window_Deactivated;
+            _window = null;
+        }
+        // 焦點在面板裡時先移回按鈕，避免拿掉面板後焦點不見
+        if (DropPanel.IsKeyboardFocusWithin) Toggle.Focus();
+        _overlay.Children.Remove(DropPanel);
+    }
+
+    /// <summary>點面板和按鈕以外的地方就關閉（按鈕自己會切換開關）。</summary>
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!DropPanel.IsMouseOver && !Toggle.IsMouseOver) Toggle.IsChecked = false;
+    }
+
+    private void Window_Deactivated(object? sender, EventArgs e) => Toggle.IsChecked = false;
+
+    /// <summary>焦點移到面板外（例如 Ctrl+F、Tab）就關閉。</summary>
+    private void DropPanel_IsKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not false) return;
+        // 等焦點真的移過去再判斷，點按鈕本身時交給按鈕切換
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!DropPanel.IsKeyboardFocusWithin && !Toggle.IsKeyboardFocusWithin) Toggle.IsChecked = false;
+        });
+    }
+
+    #endregion
 
     private void ApplyFilter()
     {

@@ -259,7 +259,7 @@ public partial class MainWindow : Window
         _pickers.Clear();
         foreach (var cat in _lib?.Categories ?? [])
         {
-            var p = new TagPicker(cat.Name) { Margin = new Thickness(0, 0, 6, 0) };
+            var p = new TagPicker(cat.Name, Overlay) { Margin = new Thickness(0, 0, 6, 0) };
             SetPickerItems(p);
             p.Chosen += Picker_Chosen;
             _pickers.Add(p);

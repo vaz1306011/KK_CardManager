@@ -277,19 +277,15 @@ public partial class OutfitWindow : Window
         foreach (var o in _outfits) o.RenderVisibility = Visibility.Collapsed;
     }
 
+    /// <summary>點預覽圖開大圖檢視，可以左右切換各套服裝。</summary>
     private void Render_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount != 2 || _outDir == null || sender is not FrameworkElement { DataContext: OutfitView view }) return;
-        var file = Path.Combine(_outDir, view.Index + ".png");
-        if (!File.Exists(file)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Dialog.Show(this, "無法開啟圖片：" + ex.Message, Title);
-        }
+        if (sender is not FrameworkElement { DataContext: OutfitView { Render: not null } view }) return;
+        var images = _outfits.Where(o => o.Render != null).Select(o => (o.Title, o.Render!)).ToList();
+        int index = images.FindIndex(i => i.Title == view.Title);
+        var title = Title.StartsWith("檢視服裝 - ") ? Title["檢視服裝 - ".Length..] : Title;
+        new ImageViewerWindow(title, images, Math.Max(index, 0)) { Owner = this }.Show();
+        e.Handled = true;
     }
 
     #endregion

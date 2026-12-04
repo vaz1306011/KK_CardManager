@@ -24,7 +24,7 @@
                     <DataTemplate>
                         <DockPanel Margin="0,0,0,14">
                             <Border DockPanel.Dock="Left" Width="240" Height="240" Margin="0,0,12,0" CornerRadius="4" Background="#1E1E20"
-                                    Visibility="{Binding RenderVisibility}" ToolTip="雙擊用預設的看圖程式開啟大圖"
+                                    Visibility="{Binding RenderVisibility}" ToolTip="點一下看大圖" Cursor="Hand"
                                     MouseLeftButtonDown="Render_MouseLeftButtonDown">
                                 <Grid>
                                     <Image Source="{Binding Render}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />

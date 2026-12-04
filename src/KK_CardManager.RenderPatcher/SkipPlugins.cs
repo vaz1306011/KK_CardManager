@@ -24,7 +24,6 @@ public static class SkipPlugins
     /// <summary>要略過的外掛（dll 檔名）。</summary>
     private static readonly HashSet<string> Skipped = new HashSet<string>(new[]
     {
-        // 翻譯外掛不能略過：少了它 KKAPI 在建立角色時會丟例外，卡片載入不了
         // 道具搜尋和道具清單：啟動時要掃過所有模組道具
         "KK_QuickAccessBox.dll",
         "KK_AccessoriesToStudioItems.dll",
@@ -53,6 +52,15 @@ public static class SkipPlugins
         "KK_MobAdder.dll",
     }, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>翻譯外掛：略過時要同時處理 KKAPI（見 <see cref="StubTranslation"/>），處理不了就照常載入。</summary>
+    private static readonly string[] Translators =
+    {
+        "XUnity.AutoTranslator.Plugin.BepInEx.dll",
+        "KK_TextResourceRedirector.dll",
+        "KK_TranslationHelper.dll",
+        "KK_TranslationCacheCleaner.dll",
+    };
+
     private static ManualLogSource _log;
 
     /// <summary>不修改任何遊戲組件。</summary>
@@ -72,6 +80,7 @@ public static class SkipPlugins
             new Harmony("kk_cardmanager.renderpatcher").Patch(
                 AccessTools.PropertyGetter(typeof(PluginInfo), nameof(PluginInfo.Processes)),
                 postfix: new HarmonyMethod(typeof(SkipPlugins), nameof(ProcessesPostfix)));
+            if (StubTranslation.Prepare(_log)) Skipped.UnionWith(Translators);
         }
         catch (Exception ex)
         {

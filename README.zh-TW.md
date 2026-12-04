@@ -33,7 +33,7 @@ Koikatsu 角色卡 / 場景卡的獨立管理工具，直接管理遊戲 `UserDa
   - 修改檔案名稱（F2）：卡片所有位置的硬連結一起改名
   - 修改角色名稱：直接改寫卡片裡的姓名
   - 檢視服裝：列出角色每套服裝用到的衣服名稱和遊戲選單裡的縮圖（原版和模組的衣服都有），方便認出哪套是哪種服裝
-    - 主視窗上方的「遊戲預覽」開關預設打開，程式一打開就在看不到的背景桌面啟動 CharaStudio 掛著，開關上顯示它目前的狀態（啟動中、就緒、繪製中…）；開著時會畫出每套服裝在遊戲裡實際的樣子（卡片的顏色、MaterialEditor 等外掛都會套用）；檢視服裝時沒畫過的卡就交給背景遊戲畫，畫過的圖會留著。會把 `KK_CardManager.Renderer.dll` 裝到遊戲的 `BepInEx\plugins`、`KK_CardManager.RenderPatcher.dll` 裝到 `BepInEx\patchers`，畫預覽的部分只有 KK_CardManager 啟動 CharaStudio 時才會動作；背景的 CharaStudio 不載入搜尋、錄影、開發工具等畫圖用不到的外掛，等工作時幾乎不佔顯示卡和 CPU；開關的開或關會記住，上次是關的下次開程式就不啟動；關掉開關或結束 KK_CardManager 時背景的 CharaStudio 才會關閉
+    - 主視窗上方的「遊戲預覽」開關預設打開，程式一打開就在看不到的背景桌面啟動 CharaStudio 掛著，開關上顯示它目前的狀態（啟動中、就緒、繪製中…）；開著時會畫出每套服裝在遊戲裡實際的樣子（卡片的顏色、MaterialEditor 等外掛都會套用）；檢視服裝時沒畫過的卡就交給背景遊戲畫，畫過的圖會留著。會把 `KK_CardManager.Renderer.dll` 裝到遊戲的 `BepInEx\plugins`、`KK_CardManager.RenderPatcher.dll` 裝到 `BepInEx\patchers`，畫預覽的部分只有 KK_CardManager 啟動 CharaStudio 時才會動作；背景的 CharaStudio 不載入翻譯、搜尋、錄影、開發工具等畫圖用不到的外掛，等工作時幾乎不佔顯示卡和 CPU；開關的開或關會記住，上次是關的下次開程式就不啟動；關掉開關或結束 KK_CardManager 時背景的 CharaStudio 才會關閉
     - 服裝放錯位置時（例如運動服放在校服的位置）可以用 ▲▼ 或「交換…」調整順序，按「套用順序」寫入卡片；每套服裝連同飾品、妝容，以及 MoreAccessories、MaterialEditor、KCOX、ABMX 等外掛依服裝存的設定都會一起搬，寫入前會確認換回原本的順序會得到和原檔完全相同的檔案。卡片裡有不認得的外掛資料時會先列出來警告
   - 前往 / 編輯網站
 - 網站：角色卡依檔名自動對應，例如 `KK_014000.png` 對應 bepis db、`125552181_p4.png` 對應 pixiv，也可以手動設定或清除

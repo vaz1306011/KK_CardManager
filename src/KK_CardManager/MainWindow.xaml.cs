@@ -1633,7 +1633,7 @@ public partial class MainWindow : Window
         _outfitWindows[card.Key] = window;
         window.Closed += (_, _) => _outfitWindows.Remove(card.Key);
         window.Show();
-        await window.ShowCard(card.DisplayName, card.Paths[0]);
+        await window.ShowCard(card.TitleName, card.Paths[0]);
     }
 
     /// <summary>服裝視窗按「套用順序」：重排卡片的服裝並更新清單。</summary>

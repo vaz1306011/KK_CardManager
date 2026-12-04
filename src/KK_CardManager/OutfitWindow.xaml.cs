@@ -203,21 +203,20 @@ public partial class OutfitWindow : Window
         UpdateRender();
     }
 
-    /// <summary>請背景遊戲畫目前這張卡（取代還沒開始的其他工作）。</summary>
+    /// <summary>請背景遊戲畫目前這張卡（取代其他工作，已經畫好的服裝留著）；<paramref name="force"/> 為 true 時全部重畫。</summary>
     private void Enqueue(bool force)
     {
         if (_cardPath == null || _outDir == null) return;
-        if (!force && OutfitRenders.IsPending(_outDir)) return;
         try
         {
-            OutfitRenders.Enqueue(_cardPath, _outDir);
+            OutfitRenders.Enqueue(_cardPath, _outDir, force);
         }
         catch (Exception ex)
         {
             RenderStatusText.Text = "無法產生預覽：" + ex.Message;
             return;
         }
-        ShowRenders([], done: false);
+        if (force) ShowRenders([], done: false);
     }
 
     /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒一次）。</summary>

@@ -154,6 +154,8 @@ public static class OutfitRenders
         if (!File.Exists(exe)) throw new FileNotFoundException($"找不到 CharaStudio：{exe}");
         Directory.CreateDirectory(QueueDir);
         File.Delete(Path.Combine(QueueDir, "quit"));
+        // 上次被強制結束時留下的「正在畫」記號，不清掉的話那張卡不會再排
+        File.Delete(Path.Combine(QueueDir, "current.txt"));
         KeepAlive();
         // 先寫一份 loading 狀態，避免啟動期間被當成沒在執行而重複啟動
         File.WriteAllText(Path.Combine(QueueDir, "status.txt"), "loading\n" + DateTime.UtcNow.Ticks);
@@ -226,22 +228,26 @@ public static class OutfitRenders
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
 
-    /// <summary>這張卡是否已經排給外掛、還沒畫完。</summary>
-    public static bool IsPending(string outDir)
+    /// <summary>外掛正在畫的卡的輸出資料夾（外掛寫在 current.txt）；沒在畫時為 null。</summary>
+    public static string? Current()
     {
         try
         {
-            return Directory.Exists(QueueDir) && Directory.EnumerateFiles(QueueDir, "*.job")
-                .Any(f => File.ReadAllText(f).Contains("\t" + outDir + "\n", StringComparison.OrdinalIgnoreCase));
+            var file = Path.Combine(QueueDir, "current.txt");
+            return File.Exists(file) ? File.ReadAllText(file).Trim() : null;
         }
         catch (Exception)
         {
-            return false;
+            return null;
         }
     }
 
-    /// <summary>請外掛畫這張卡；先清掉舊的結果，其他還沒開始的工作也取消（只畫目前在看的卡）。</summary>
-    public static void Enqueue(string cardPath, string outDir)
+    /// <summary>
+    /// 請外掛畫這張卡（只畫目前在看的卡）：其他還沒開始的工作取消，外掛正在畫別張卡時也會停下來改畫這張。
+    /// 已經畫好的服裝留著，接著畫剩下的；<paramref name="force"/> 為 true 時全部重畫。
+    /// 外掛正在畫這張卡時不用再排一次。
+    /// </summary>
+    public static void Enqueue(string cardPath, string outDir, bool force = false)
     {
         Directory.CreateDirectory(QueueDir);
         foreach (var job in Directory.GetFiles(QueueDir, "*.job"))
@@ -252,13 +258,21 @@ public static class OutfitRenders
             }
             catch (Exception)
             {
-                // 外掛剛好在讀，就讓它畫完
+                // 外掛剛好在讀，它畫完一套服裝後會看到新的工作而停下來
             }
         }
+        if (!force && string.Equals(Current(), outDir, StringComparison.OrdinalIgnoreCase)) return;
         if (Directory.Exists(outDir))
-            foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
+        {
+            foreach (var f in Directory.GetFiles(outDir))
+            {
+                var name = Path.GetFileName(f);
+                if (force || name.Equals("done.txt", StringComparison.OrdinalIgnoreCase) || name.Equals("error.txt", StringComparison.OrdinalIgnoreCase))
+                    File.Delete(f);
+            }
+        }
         var temp = Path.Combine(QueueDir, Guid.NewGuid().ToString("N") + ".tmp");
-        File.WriteAllText(temp, $"{cardPath}\t{outDir}\n");
+        File.WriteAllText(temp, $"{cardPath}\t{outDir}{(force ? "\tforce" : "")}\n");
         File.Move(temp, Path.ChangeExtension(temp, ".job"));
     }
 

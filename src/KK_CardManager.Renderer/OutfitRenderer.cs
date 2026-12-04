@@ -17,8 +17,11 @@ namespace KK_CardManager.Renderer;
 ///
 /// 和 KK_CardManager 之間用工作資料夾溝通：
 /// - status.txt：外掛寫入，第一行 loading / ready，第二行是最後更新時間（UTC ticks），每兩秒更新一次。
-/// - *.job：KK_CardManager 寫入，每行「卡片路徑 Tab 輸出資料夾」。外掛依序處理，做完刪掉。
+/// - *.job：KK_CardManager 寫入，每行「卡片路徑 Tab 輸出資料夾」，最後加上「Tab force」表示全部重畫。外掛依序處理，開始時刪掉。
 ///   每張卡在輸出資料夾寫入 0.png、1.png…（每套服裝一張），全部完成後寫 done.txt，失敗則寫 error.txt。
+///   已經有的服裝圖不重畫（上次畫到一半被換掉的卡接著畫）。
+/// - current.txt：外掛寫入，正在畫的卡的輸出資料夾。畫的途中出現新的 *.job（使用者切到別張卡）就停下來，
+///   已經畫好的服裝圖留著，不寫 done.txt。
 /// - heartbeat：KK_CardManager 執行期間定期更新；太久沒更新（KK_CardManager 意外結束）時外掛關閉遊戲。
 /// - quit：KK_CardManager 建立這個檔案時外掛關閉遊戲。
 /// </summary>
@@ -28,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.3.1";
+    public const string Version = "1.3.2";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -56,6 +59,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         if (i < 0 || i + 1 >= args.Length) return;
         _dir = args[i + 1];
         if (!Directory.Exists(_dir)) Directory.CreateDirectory(_dir);
+        TryDelete(Path.Combine(_dir, "current.txt"));
         // 在看不到的背景桌面上執行，沒有焦點也要繼續跑
         Application.runInBackground = true;
         WriteStatus(true);
@@ -149,19 +153,49 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             {
                 var parts = line.Split('\t');
                 if (parts.Length < 2) continue;
-                yield return RenderCard(parts[0], parts[1]);
+                WriteFile("current.txt", parts[1]);
+                yield return RenderCard(parts[0], parts[1], parts.Length > 2 && parts[2] == "force");
+                TryDelete(Path.Combine(_dir, "current.txt"));
             }
             _state = "ready";
             WriteStatus(true);
         }
     }
 
-    private IEnumerator RenderCard(string cardPath, string outDir)
+    /// <summary>有新的工作（使用者切到別張卡）或要關閉時，停下正在畫的卡。</summary>
+    private bool Interrupted()
+    {
+        try
+        {
+            return Directory.GetFiles(_dir, "*.job").Length > 0 || File.Exists(Path.Combine(_dir, "quit"));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void WriteFile(string name, string text)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(_dir, name), text);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static string OutfitFile(string outDir, int i) => Path.Combine(outDir, i + ".png");
+
+    private IEnumerator RenderCard(string cardPath, string outDir, bool force)
     {
         try
         {
             Directory.CreateDirectory(outDir);
-            foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
+            // 已經畫好的服裝留著接著畫；結果檔案、暫存檔和要重畫時的舊圖刪掉
+            foreach (var f in Directory.GetFiles(outDir))
+                if (force || !f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) File.Delete(f);
         }
         catch (Exception ex)
         {
@@ -194,6 +228,12 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         int count = chara.charInfo.chaFile.coordinate.Length;
         for (int i = 0; i < count; i++)
         {
+            if (File.Exists(OutfitFile(outDir, i))) continue;
+            if (Interrupted())
+            {
+                ClearScene();
+                yield break;
+            }
             bool ok = true;
             try
             {
@@ -217,7 +257,10 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
             try
             {
-                File.WriteAllBytes(Path.Combine(outDir, i + ".png"), Capture(chara.charInfo));
+                // 先寫暫存檔再改名，停下來或關閉時不會留下寫到一半的圖
+                var file = OutfitFile(outDir, i);
+                File.WriteAllBytes(file + ".tmp", Capture(chara.charInfo));
+                File.Move(file + ".tmp", file);
             }
             catch (Exception ex)
             {
@@ -225,16 +268,21 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             }
         }
 
+        ClearScene();
         try
         {
-            Studio.Studio.Instance.InitScene(false);
+            File.WriteAllText(Path.Combine(outDir, "done.txt"), count.ToString());
         }
         catch (Exception)
         {
         }
+    }
+
+    private static void ClearScene()
+    {
         try
         {
-            File.WriteAllText(Path.Combine(outDir, "done.txt"), count.ToString());
+            Studio.Studio.Instance.InitScene(false);
         }
         catch (Exception)
         {

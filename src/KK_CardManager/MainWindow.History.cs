@@ -43,13 +43,14 @@ public partial class MainWindow
             return true;
         }
 
-        CardHistory.Recorder rec;
+        var rec = _history.Begin(description, _lib.Section.Name, _lib.Root);
         try
         {
-            rec = _history.Begin(description, _lib.Section.Name, _lib.Root).Track(_lib).Cards(cards, content).Dirs(dirs);
+            rec.Track(_lib).Cards(cards, content).Dirs(dirs);
         }
         catch (Exception ex)
         {
+            rec.Cancel();
             Dialog.Show(this, "無法備份卡片，沒有進行這個動作：" + ex.Message, Title, MessageBoxImage.Warning);
             return false;
         }
@@ -85,13 +86,17 @@ public partial class MainWindow
 
     private readonly HashSet<string> _snapshotPending = new(StringComparer.OrdinalIgnoreCase);
     private Task _snapshotTask = Task.CompletedTask;
+    private bool _snapshotRunning;
 
     /// <summary>在背景重新記下區塊資料夾的快照；連續做很多動作時合併成一次。</summary>
     private void ScheduleSnapshot(string root)
     {
         lock (_snapshotPending)
         {
-            if (!_snapshotPending.Add(root) || !_snapshotTask.IsCompleted) return;
+            _snapshotPending.Add(root);
+            // 背景工作還在跑就交給它（它在同一個鎖裡確認沒有待做的才結束）
+            if (_snapshotRunning) return;
+            _snapshotRunning = true;
             _snapshotTask = Task.Run(async () =>
             {
                 while (true)
@@ -99,7 +104,11 @@ public partial class MainWindow
                     string next;
                     lock (_snapshotPending)
                     {
-                        if (_snapshotPending.Count == 0) return;
+                        if (_snapshotPending.Count == 0)
+                        {
+                            _snapshotRunning = false;
+                            return;
+                        }
                         next = _snapshotPending.First();
                         _snapshotPending.Remove(next);
                     }
@@ -118,6 +127,9 @@ public partial class MainWindow
     /// </summary>
     private HistoryEntry? DetectExternal(string root, string section)
     {
+        // 剛做完的動作還沒更新快照的話先等它，不然會被當成程式外的變更
+        try { _snapshotTask.Wait(); }
+        catch (Exception) { }
         _snapshotGate.Wait();
         try
         {
@@ -214,8 +226,9 @@ public partial class MainWindow
     /// <summary>回到某個動作之前（歷史紀錄視窗點選）。</summary>
     internal Task GoToBeforeAsync(Guid entryId) => GoToAsync(() =>
     {
-        int i = _history.Entries.FindIndex(e => e.Id == entryId);
-        return i < 0 ? _history.Position : i;
+        var (entries, position) = _history.Read();
+        int i = entries.FindIndex(e => e.Id == entryId);
+        return i < 0 ? position : i;
     });
 
     /// <summary>

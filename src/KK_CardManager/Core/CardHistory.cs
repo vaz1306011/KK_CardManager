@@ -53,6 +53,9 @@ public sealed class CardHistory
     private readonly string _file;
     private readonly object _lock = new();
 
+    /// <summary>還沒做完的動作；它們先備份的內容還沒有記進紀錄，清理備份時不能刪掉。</summary>
+    private readonly List<Recorder> _open = [];
+
     public string Dir { get; }
     public BlobStore Blobs { get; }
 
@@ -61,6 +64,12 @@ public sealed class CardHistory
 
     /// <summary>目前套用到第幾個動作：Entries[..Position] 是做過的，後面的是復原掉、可以重做的。</summary>
     public int Position { get; private set; }
+
+    /// <summary>目前的動作清單和位置（複製一份；在程式外的變更是在背景執行緒加進來的）。</summary>
+    public (List<HistoryEntry> Entries, int Position) Read()
+    {
+        lock (_lock) return ([.. Entries], Position);
+    }
 
     public bool CanUndo => Position > 0;
     public bool CanRedo => Position < Entries.Count;
@@ -105,7 +114,17 @@ public sealed class CardHistory
     }
 
     /// <summary>開始記錄一個動作；做完後呼叫 <see cref="Recorder.Commit"/>。</summary>
-    public Recorder Begin(string description, string section, string root) => new(this, description, section, root);
+    public Recorder Begin(string description, string section, string root)
+    {
+        var rec = new Recorder(this, description, section, root);
+        lock (_lock) _open.Add(rec);
+        return rec;
+    }
+
+    private void Close(Recorder rec)
+    {
+        lock (_lock) _open.Remove(rec);
+    }
 
     /// <summary>加入一個動作：丟掉可以重做的動作，超過上限時丟掉最舊的。</summary>
     public void Add(HistoryEntry entry)
@@ -139,6 +158,7 @@ public sealed class CardHistory
     private HashSet<string> UsedHashes() => Entries
         .SelectMany(e => e.Cards)
         .SelectMany(c => new[] { c.Before, c.After })
+        .Concat(_open.SelectMany(r => r.Pending))
         .Where(s => s is { Stored: true, Hash: not null })
         .Select(s => s!.Hash!)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -151,6 +171,11 @@ public sealed class CardHistory
 
     /// <summary>從目前位置走到 <paramref name="target"/> 要依序套用的動作（復原時由新到舊）。</summary>
     public List<(HistoryEntry Entry, bool Undo)> StepsTo(int target)
+    {
+        lock (_lock) return StepsToCore(target);
+    }
+
+    private List<(HistoryEntry Entry, bool Undo)> StepsToCore(int target)
     {
         target = Math.Clamp(target, 0, Entries.Count);
         var steps = new List<(HistoryEntry, bool)>();
@@ -216,6 +241,9 @@ public sealed class CardHistory
         private readonly List<string> _createdDirs = [];
         private Library? _tracked;
 
+        /// <summary>動作開始時記下的狀態（含先備份的內容）。</summary>
+        internal IEnumerable<CardState?> Pending => _cards.Select(c => c.Before);
+
         internal Recorder(CardHistory history, string description, string section, string root)
         {
             _history = history;
@@ -276,6 +304,25 @@ public sealed class CardHistory
         /// <summary>記下做完後的狀態，有變化就加進歷史紀錄；回傳加進去的動作，沒有變化時回傳 null。</summary>
         public HistoryEntry? Commit()
         {
+            try
+            {
+                return CommitCore();
+            }
+            finally
+            {
+                Cancel();
+            }
+        }
+
+        /// <summary>不記錄這個動作（例如備份失敗、沒有做）。</summary>
+        public void Cancel()
+        {
+            if (_tracked != null) _tracked.DirCreated -= OnDirCreated;
+            _history.Close(this);
+        }
+
+        private HistoryEntry? CommitCore()
+        {
             foreach (var (card, before, content) in _cards)
             {
                 var after = CardState.Capture(card.Paths, hash: content);
@@ -298,7 +345,6 @@ public sealed class CardHistory
                 if (!before.SameAs(after)) _entry.Dirs.Add(new DirChange { Before = before, After = after });
             }
 
-            if (_tracked != null) _tracked.DirCreated -= OnDirCreated;
             var known = new HashSet<string>(_entry.Dirs.Select(d => d.After.Path), StringComparer.OrdinalIgnoreCase);
             foreach (var dir in _createdDirs.Where(d => !_dirs.ContainsKey(d) && known.Add(d) && Directory.Exists(d)))
             {

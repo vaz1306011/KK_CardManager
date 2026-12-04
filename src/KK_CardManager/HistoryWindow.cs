@@ -87,8 +87,7 @@ public sealed class HistoryWindow : Window
 
     private void Refresh()
     {
-        var entries = _history.Entries.ToList();
-        int position = Math.Min(_history.Position, entries.Count);
+        var (entries, position) = _history.Read();
         var rows = new List<Row>();
         for (int i = entries.Count - 1; i >= 0; i--)
         {
@@ -102,8 +101,8 @@ public sealed class HistoryWindow : Window
         foreach (var row in rows) _list.Items.Add(Build(row));
         if (entries.Count == 0)
             _list.Items.Add(new ListBoxItem { Content = "還沒有任何動作", IsEnabled = false, Margin = new Thickness(6) });
-        _undoButton.IsEnabled = _history.CanUndo;
-        _redoButton.IsEnabled = _history.CanRedo;
+        _undoButton.IsEnabled = position > 0;
+        _redoButton.IsEnabled = position < entries.Count;
     }
 
     private static ListBoxItem Build(Row row)
@@ -160,7 +159,7 @@ public sealed class HistoryWindow : Window
     internal async Task Choose(Row row)
     {
         int target = row.Index;
-        int position = _history.Position;
+        int position = _history.Read().Position;
         if (target == position)
         {
             Dialog.Show(this, $"目前就在「{row.Entry!.Description}」之前。", Title);

@@ -251,6 +251,58 @@ public sealed class CardHistoryTests : IDisposable
     }
 
     [Fact]
+    public void 項目網站設定和清除都能復原()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
+        RoundTrip(lib, () => Do(lib, "設定項目網站", [], () => lib.SetItemUrl(author, "甲", "https://example.com/a"),
+            dirs: lib.CategoryDir(author)));
+        lib.SetItemUrl(author, "甲", "https://example.com/a");
+        RoundTrip(lib, () => Do(lib, "清除項目網站", [], () => lib.SetItemUrl(author, "甲", ""),
+            dirs: lib.CategoryDir(author)));
+    }
+
+    [Fact]
+    public void 還沒做完的動作先備份的內容不會被其他動作清掉()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var before = Fingerprint(lib);
+        var rec = _history.Begin("刪除", lib.Section.Name, lib.Root).Track(lib).Cards([card], content: true);
+        // 例如在背景比對出程式外的變更，加進紀錄時會清理沒用到的備份
+        _history.Add(new HistoryEntry { Description = "別的動作" });
+        lib.Delete(card);
+        Assert.NotNull(rec.Commit());
+
+        Assert.Empty(Undo());
+        Assert.Equal(before, Fingerprint(lib));
+    }
+
+    [Fact]
+    public void 取消的動作不記_備份之後會清掉()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var rec = _history.Begin("刪除", lib.Section.Name, lib.Root).Track(lib).Cards([card], content: true);
+        Assert.NotEmpty(Directory.GetFiles(_history.Blobs.Dir));
+        rec.Cancel();
+        lib.AddTag(card, lib.Cat("作者"), "甲"); // 取消後新建的資料夾不再記錄
+        Assert.Empty(_history.Entries);
+        _history.Add(new HistoryEntry { Description = "別的動作" });
+        Assert.Empty(Directory.GetFiles(_history.Blobs.Dir));
+    }
+
+    [Fact]
+    public void 讀取紀錄是複製一份()
+    {
+        _history.Add(new HistoryEntry { Description = "a" });
+        var (entries, position) = _history.Read();
+        _history.Add(new HistoryEntry { Description = "b" });
+        Assert.Single(entries);
+        Assert.Equal(1, position);
+        Assert.Equal(2, _history.Read().Position);
+    }
+
+    [Fact]
     public void 沒有改到東西的動作不記()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

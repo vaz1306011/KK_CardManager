@@ -1,8 +1,10 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using KK_CardManager.Core;
 using KK_CardManager.Tests.TestUtil;
 
@@ -24,7 +26,7 @@ public sealed class DialogTests
     private static void AssertOpenedFloating(DialogReport r)
     {
         Assert.Empty(r.Errors);
-        Assert.NotNull(r.Dialog);
+        Assert.NotNull(r.DialogType);
         Assert.True(r.NativeOwnerCleared, "對話框開啟後仍被主視窗擁有，會一直蓋在主視窗上面");
         Assert.True(r.ShowInTaskbar, "對話框沒有顯示在工作列，被蓋住時找不回來");
     }
@@ -60,6 +62,30 @@ public sealed class DialogTests
             owner => result = Dialog.Show(owner, "要刪除嗎？", "測試", MessageBoxButton.YesNo));
         AssertOpenedFloating(r);
         Assert.Equal(MessageBoxResult.No, result);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>
+    /// 對話框被其他程式蓋住時點主視窗：主視窗被 ShowDialog 停用了，要把對話框帶到前面，不然看起來像卡死。
+    /// </summary>
+    [Fact]
+    public async Task 對話框開著時點主視窗會帶出對話框()
+    {
+        const int WM_SETCURSOR = 0x20, WM_LBUTTONDOWN = 0x201, HTERROR = -2;
+        IntPtr handled = 0;
+        var r = await UiThread.OpenDialog(
+            owner => Dialog.Show(owner, "要刪除嗎？", "測試", MessageBoxButton.OKCancel),
+            dlg =>
+            {
+                var ownerHwnd = new WindowInteropHelper(dlg.Owner).Handle;
+                // 模擬在停用的主視窗上按下滑鼠
+                handled = SendMessage(ownerHwnd, WM_SETCURSOR, ownerHwnd, (WM_LBUTTONDOWN << 16) | (HTERROR & 0xFFFF));
+                dlg.Close();
+            });
+        AssertOpenedFloating(r);
+        Assert.Equal(1, handled);
     }
 
     [Fact]

@@ -126,12 +126,38 @@ public static class OutfitRenders
         return File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(EmbeddedPlugin());
     }
 
-    /// <summary>把內嵌的外掛複製到遊戲的 BepInEx\plugins。</summary>
+    /// <summary>
+    /// 把內嵌的外掛複製到遊戲的 BepInEx\plugins。遊戲開著時舊的 dll 被載入、不能覆寫，
+    /// 先把它改名（.old，BepInEx 不會載入）再放新的，下次開遊戲就是新版；改名的舊檔之後再刪。
+    /// </summary>
     public static void InstallPlugin(string gameRoot)
     {
         var dir = Path.Combine(gameRoot, "BepInEx", "plugins");
         if (!Directory.Exists(dir)) throw new DirectoryNotFoundException($"找不到 BepInEx 外掛資料夾：{dir}");
-        File.WriteAllBytes(PluginPath(gameRoot), EmbeddedPlugin());
+        var path = PluginPath(gameRoot);
+        foreach (var old in Directory.GetFiles(dir, PluginFileName + ".*.old"))
+        {
+            try { File.Delete(old); }
+            catch (Exception) { }
+        }
+        var temp = path + ".tmp";
+        File.WriteAllBytes(temp, EmbeddedPlugin());
+        if (File.Exists(path))
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+                File.Move(path, $"{path}.{Guid.NewGuid():N}.old");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                File.Move(path, $"{path}.{Guid.NewGuid():N}.old");
+            }
+        }
+        File.Move(temp, path);
     }
 
     private static byte[] EmbeddedPlugin()

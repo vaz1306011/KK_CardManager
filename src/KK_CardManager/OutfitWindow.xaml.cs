@@ -103,9 +103,10 @@ public sealed class OutfitView(int index, string name, bool fixedName, IReadOnly
 }
 
 /// <summary>
-/// 列出角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；視窗跟著主視窗選取的卡片切換。
-/// 打開「遊戲預覽」時在背景開著 CharaStudio，切到還沒畫過的卡就請它畫出每套服裝實際的樣子；
-/// 關掉開關或結束 KK_CardManager 時才關閉 CharaStudio；關掉這個視窗時繼續開著，下次打開直接沿用。
+/// 列出一張角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；每張卡一個視窗，可以同時開好幾個。
+/// 打開「遊戲預覽」時在背景開著 CharaStudio，請它畫出每套服裝實際的樣子；開著好幾個視窗時都會畫，
+/// 最後點的視窗先畫。預覽開關所有視窗共用，關掉開關或結束 KK_CardManager 時才關閉 CharaStudio；
+/// 關掉視窗時繼續開著，下次打開直接沿用。
 /// 服裝放錯位置時可以調整順序（例如校服和泳裝對調），整套服裝連同飾品一起搬，按「套用順序」才寫入卡片。
 /// </summary>
 public partial class OutfitWindow : Window
@@ -117,7 +118,6 @@ public partial class OutfitWindow : Window
     private string? _outDir;
     private ObservableCollection<OutfitView> _outfits = [];
     private int _loadVersion;
-    private bool _writingOrder;
     private DateTime _previewStarted;
     private bool _updatingToggle;
 
@@ -134,8 +134,19 @@ public partial class OutfitWindow : Window
             if (await ConfirmCloseAsync()) Close();
         };
         // 關掉這個視窗時背景的 CharaStudio 繼續開著，下次打開不用再等它載入；
-        // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉
-        Closed += (_, _) => _timer.Stop();
+        // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉。這張卡沒畫完的話不用再畫了
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            PreviewSwitched -= OnPreviewSwitched;
+            if (_outDir != null && !OutfitRenders.IsDone(_outDir)) OutfitRenders.Cancel(_outDir);
+        };
+        PreviewSwitched += OnPreviewSwitched;
+        // 點到這個視窗時先畫這張卡
+        Activated += (_, _) =>
+        {
+            if (PreviewToggle.IsChecked == true && _outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
+        };
         Loaded += (_, _) =>
         {
             if (OutfitRenders.Status() != null) PreviewToggle.IsChecked = true;
@@ -154,15 +165,13 @@ public partial class OutfitWindow : Window
     /// <summary>把新的服裝順序寫入卡片（卡片路徑、order[新位置] = 原本的服裝編號），由主視窗處理卡片清單的更新；失敗時丟出例外。</summary>
     public Action<string, IReadOnlyList<int>>? ApplyOrder { get; set; }
 
-    /// <summary>切換到另一張卡；快速連續切換時只顯示最後一張。</summary>
+    /// <summary>這個視窗顯示的卡片。</summary>
+    public string? CardPath => _cardPath;
+
+    /// <summary>顯示一張卡（開視窗時，以及寫入服裝順序後重新讀取）。</summary>
     public async Task ShowCard(string cardName, string cardPath)
     {
         if (cardPath == _cardPath) return;
-        if (!_writingOrder && CurrentPending() is { } pending)
-        {
-            ResetOrder();
-            _ = AskPending(pending);
-        }
         int version = ++_loadVersion;
         _cardName = cardName;
         _cardPath = cardPath;
@@ -234,17 +243,41 @@ public partial class OutfitWindow : Window
             Dialog.Show(this, "無法開啟遊戲預覽：" + ex.Message, Title, MessageBoxImage.Warning);
             return;
         }
-        _previewStarted = DateTime.UtcNow;
-        if (_outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
-        _timer.Start();
-        UpdateRender();
+        // 其他視窗的卡也排進去，這個視窗的最後排，最先畫
+        PreviewSwitched?.Invoke(this, true);
+        PreviewStarted(DateTime.UtcNow);
     }
 
     private void PreviewToggle_Unchecked(object sender, RoutedEventArgs e)
     {
         if (_updatingToggle) return;
-        _timer.Stop();
         OutfitRenders.Quit();
+        PreviewSwitched?.Invoke(this, false);
+        PreviewStopped();
+    }
+
+    /// <summary>某個服裝視窗打開或關掉了「遊戲預覽」（所有視窗共用同一個背景遊戲）。</summary>
+    private static event Action<OutfitWindow, bool>? PreviewSwitched;
+
+    private void OnPreviewSwitched(OutfitWindow source, bool on)
+    {
+        if (source == this || (PreviewToggle.IsChecked == true) == on) return;
+        SetToggle(on);
+        if (on) PreviewStarted(DateTime.UtcNow);
+        else PreviewStopped();
+    }
+
+    private void PreviewStarted(DateTime started)
+    {
+        _previewStarted = started;
+        if (_outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
+        _timer.Start();
+        UpdateRender();
+    }
+
+    private void PreviewStopped()
+    {
+        _timer.Stop();
         UpdateRender();
     }
 
@@ -310,6 +343,8 @@ public partial class OutfitWindow : Window
             : done ? (images.Count < _outfits.Count ? $"預覽完成，有 {_outfits.Count - images.Count} 套畫不出來" : "預覽是用遊戲產生的")
             : !on ? ""
             : status == "loading" ? StatusText(status)
+            : status == "busy" && !string.Equals(OutfitRenders.Current(), _outDir, StringComparison.OrdinalIgnoreCase)
+                ? $"等待中：背景遊戲正在畫其他視窗的卡（這張已畫 {images.Count} / {_outfits.Count}）"
             : $"產生預覽中… {images.Count} / {_outfits.Count}";
     }
 
@@ -486,8 +521,6 @@ public partial class OutfitWindow : Window
     private bool Write(PendingOrder pending)
     {
         if (ApplyOrder == null) return false;
-        // 主視窗更新清單時可能觸發選取變更而再切換卡片，寫入中不要再問一次（否則同一個順序會套用兩次）
-        _writingOrder = true;
         try
         {
             ApplyOrder(pending.CardPath, pending.Order);
@@ -496,10 +529,6 @@ public partial class OutfitWindow : Window
         {
             Dialog.Show(this, $"「{pending.CardName}」的服裝順序寫入失敗：" + ex.Message, Title, MessageBoxImage.Warning);
             return false;
-        }
-        finally
-        {
-            _writingOrder = false;
         }
         // 畫好的預覽圖照新順序搬過去，不用重畫
         if (pending.OutDir != null)
@@ -523,17 +552,6 @@ public partial class OutfitWindow : Window
         ResetOrder();
         _cardPath = null;
         await ShowCard(pending.CardName, pending.CardPath);
-    }
-
-    /// <summary>
-    /// 切換到別張卡時，上一張改過但還沒套用的順序：視窗先換過去，再問要不要寫入（確認視窗開著時主視窗還能繼續操作）。
-    /// </summary>
-    private async Task AskPending(PendingOrder pending)
-    {
-        if (ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is not var (msg, warn)) return;
-        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNo, warn ? MessageBoxImage.Warning : MessageBoxImage.Question)
-            == MessageBoxResult.Yes)
-            await WriteAndReload(pending);
     }
 
     private Task<bool>? _confirmingClose;

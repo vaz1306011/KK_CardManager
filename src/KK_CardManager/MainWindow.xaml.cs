@@ -120,9 +120,10 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         // 服裝視窗有還沒套用的服裝順序時先問；主視窗關閉時擁有的視窗沒辦法自己取消關閉
-        if (_outfitWindow is { HasPendingOrder: true } outfitWindow)
+        if (_outfitWindows.Values.FirstOrDefault(w => w.HasPendingOrder) is { } outfitWindow)
         {
             e.Cancel = true;
+            outfitWindow.Activate();
             if (await outfitWindow.ConfirmCloseAsync()) Close();
             return;
         }
@@ -812,7 +813,6 @@ public partial class MainWindow : Window
     {
         UpdatePickerValues();
         UpdateStatus();
-        SyncOutfitWindow();
     }
 
     /// <summary>
@@ -1558,23 +1558,32 @@ public partial class MainWindow : Window
 
     private void CardOpenUrl_Click(object sender, RoutedEventArgs e) => OpenUrl(SelectedCards.FirstOrDefault()?.Url);
 
-    private OutfitWindow? _outfitWindow;
+    /// <summary>開著的服裝視窗，每張卡一個。</summary>
+    private readonly Dictionary<FileKey, OutfitWindow> _outfitWindows = [];
 
-    /// <summary>右鍵「檢視服裝…」：開啟服裝視窗，列出選取角色卡每套服裝用到的衣服；視窗開著時跟著選取切換。</summary>
+    /// <summary>右鍵「檢視服裝…」：開一個視窗列出這張角色卡每套服裝用到的衣服；這張卡已經開著時切到那個視窗。</summary>
     private async void ViewOutfits_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedCards is not [{ Paths.Count: > 0 } card]) return;
-        if (_outfitWindow == null)
+        if (_outfitWindows.TryGetValue(card.Key, out var existing))
         {
-            _outfitWindow = new OutfitWindow(_settings.GameRoot) { ApplyOrder = ReorderOutfits }.Floating(this);
-            _outfitWindow.Closed += (_, _) => _outfitWindow = null;
-            _outfitWindow.Show();
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            return;
         }
-        else
+        var last = _outfitWindows.Values.LastOrDefault(w => w.IsVisible);
+        var window = new OutfitWindow(_settings.GameRoot) { ApplyOrder = ReorderOutfits }.Floating(this);
+        if (last != null)
         {
-            _outfitWindow.Activate();
+            // 疊在上一個視窗的右下方，不會整個蓋住
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = last.Left + 30;
+            window.Top = last.Top + 30;
         }
-        await _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
+        _outfitWindows[card.Key] = window;
+        window.Closed += (_, _) => _outfitWindows.Remove(card.Key);
+        window.Show();
+        await window.ShowCard(card.DisplayName, card.Paths[0]);
     }
 
     /// <summary>服裝視窗按「套用順序」：重排卡片的服裝並更新清單。</summary>
@@ -1585,13 +1594,6 @@ public partial class MainWindow : Window
         _lib!.ReorderOutfits(card, order);
         RefreshView();
         StatusText.Text = $"已調整「{card.DisplayName}」的服裝順序";
-    }
-
-    /// <summary>服裝視窗開著時，選到單一張角色卡就切換過去。</summary>
-    private void SyncOutfitWindow()
-    {
-        if (_outfitWindow != null && SelectedCards is [{ Paths.Count: > 0, GameName: not null } card])
-            _ = _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
     }
 
     private bool _checkingMods;

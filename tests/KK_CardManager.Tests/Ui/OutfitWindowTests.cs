@@ -201,50 +201,30 @@ public sealed class OutfitWindowTests : IDisposable
         Assert.Equal(original, File.ReadAllBytes(card));
     }
 
-    /// <summary>
-    /// 切換卡片時問上一張要不要寫入。主視窗寫入後更新清單會觸發選取變更、再叫服裝視窗切換卡片，
-    /// 這時不能再問一次（以前按兩次「是」會把同一個順序套用兩次，等於換回去）。
-    /// </summary>
     [Fact]
-    public async Task 切換卡片時寫入上一張只寫一次()
+    public async Task 關閉視窗時取消這張卡還沒畫完的預覽工作()
     {
-        var a = Card("a.png");
-        var b = Card("b.png");
-        int writes = 0;
-        OutfitWindow? window = null;
-        await WithOutfitWindow(a, (p, o) =>
+        var card = Card("a.png");
+        var other = _tmp.Write("b.png", FakeCard.Chara("別", "人")); // 內容不同，預覽圖資料夾才不同
+        var outDir = OutfitRenders.OutputDir(card);
+        var otherDir = OutfitRenders.OutputDir(other);
+        try
         {
-            writes++;
-            OutfitReorder.ApplyToFile(p, o);
-            _ = window!.ShowCard("b", b); // 模擬主視窗更新清單時同步選取
-        }, async w =>
+            await WithOutfitWindow(card, (_, _) => { }, w =>
+            {
+                Assert.Equal(card, w.CardPath);
+                OutfitRenders.Enqueue(card, outDir);
+                OutfitRenders.Enqueue(other, otherDir); // 別的視窗的卡
+                return Task.CompletedTask;
+            });
+            // 這張卡的工作拿掉，別的視窗的還在
+            var jobs = Directory.GetFiles(OutfitRenders.QueueDir, "*.job").Select(File.ReadAllText).ToList();
+            Assert.Equal([$"{other}\t{otherDir}\n"], jobs);
+        }
+        finally
         {
-            window = w;
-            w.Swap(w.Outfits[0], 3);
-            _ = w.ShowCard("b", b);
-            await AnswerDialog("是");
-            await WaitUntil(() => writes > 0);
-            await Task.Delay(300);
-            Assert.True(!Application.Current.Windows.OfType<Dialog>().Any(), "不該再有確認視窗：" + string.Join(" / ",
-                Application.Current.Windows.OfType<Dialog>().Select(d => string.Join(" ", Texts(d)))));
-        });
-        Assert.Equal(1, writes);
-        Assert.Equal(4, FirstTop(a));
-        Assert.Equal(1, FirstTop(b));
-    }
-
-    [Fact]
-    public async Task 切換卡片時不寫入就放棄()
-    {
-        var a = Card("a.png");
-        var original = File.ReadAllBytes(a);
-        await WithOutfitWindow(a, (p, o) => OutfitReorder.ApplyToFile(p, o), async w =>
-        {
-            w.Swap(w.Outfits[0], 3);
-            _ = w.ShowCard("b", Card("b.png"));
-            await AnswerDialog("否");
-        });
-        Assert.Equal(original, File.ReadAllBytes(a));
+            OutfitRenders.Cancel(otherDir);
+        }
     }
 
     [Fact]

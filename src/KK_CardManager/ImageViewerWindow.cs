@@ -37,6 +37,8 @@ public sealed class ImageViewerWindow : Window
         _image.LayoutTransform = _scale;
         _scroll.Content = _image;
         _scroll.SizeChanged += (_, _) => ApplyZoom();
+        // 建立視窗時還沒排版、量不到大小，顯示出來後再算一次，不然會用原圖大小顯示
+        Loaded += (_, _) => ApplyZoom();
         Content = _scroll;
 
         PreviewKeyDown += OnKeyDown;
@@ -62,10 +64,18 @@ public sealed class ImageViewerWindow : Window
         ApplyZoom();
     }
 
+    /// <summary>圖片目前顯示的大小和顯示區域的大小（測試用）。</summary>
+    internal (Size Shown, Size Area) Layout => (
+        new Size(double.IsNaN(_image.Width) ? 0 : _image.Width * _scale.ScaleX, double.IsNaN(_image.Height) ? 0 : _image.Height * _scale.ScaleY),
+        new Size(_scroll.ActualWidth, _scroll.ActualHeight));
+
     /// <summary>縮放倍率 1 表示整張圖剛好放進視窗。</summary>
     private void ApplyZoom()
     {
-        if (_image.Source is not BitmapSource bmp || _scroll.ViewportWidth <= 0) return;
+        if (_image.Source is not BitmapSource bmp || _scroll.ActualWidth <= 0 || _scroll.ActualHeight <= 0) return;
+        // 符合視窗時不顯示捲軸，捲軸佔的寬度才不會讓圖超出一點點而一直出現捲軸
+        var bars = _zoom > 1 ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+        _scroll.HorizontalScrollBarVisibility = _scroll.VerticalScrollBarVisibility = bars;
         double fit = Math.Min(_scroll.ActualWidth / bmp.PixelWidth, _scroll.ActualHeight / bmp.PixelHeight);
         _image.Width = bmp.PixelWidth;
         _image.Height = bmp.PixelHeight;

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using KK_CardManager.Tests.TestUtil;
 
 namespace KK_CardManager.Tests.Ui;
@@ -66,6 +67,28 @@ public sealed class OutfitWindowTests : IDisposable
             });
         AssertIndependent(r);
         Assert.Equal(["卡片 - 1. 套（1 / 3）", "卡片 - 2. 套（2 / 3）", "卡片 - 3. 套（3 / 3）"], titles);
+    }
+
+    [Fact]
+    public async Task 看大圖視窗打開時整張圖放進視窗()
+    {
+        var big = BitmapSource.Create(1600, 1600, 96, 96, PixelFormats.Bgra32, null, new byte[1600 * 1600 * 4], 1600 * 4);
+        big.Freeze();
+        (Size Shown, Size Area) layout = default;
+        var r = await UiThread.OpenDialog(
+            owner => new ImageViewerWindow("卡片", [("1. 套", big), ("2. 套", big)], 0).Floating(owner).Show(),
+            dlg => dlg.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+            {
+                layout = ((ImageViewerWindow)dlg).Layout;
+                dlg.Close();
+            }));
+        AssertIndependent(r);
+        Assert.True(layout.Area.Width > 0, "還沒排版");
+        Assert.True(layout.Shown.Width <= layout.Area.Width + 0.5 && layout.Shown.Height <= layout.Area.Height + 0.5,
+            $"圖 {layout.Shown} 比視窗 {layout.Area} 大");
+        // 寬或高剛好貼齊視窗
+        Assert.True(Math.Abs(layout.Shown.Width - layout.Area.Width) < 1 || Math.Abs(layout.Shown.Height - layout.Area.Height) < 1,
+            $"圖 {layout.Shown} 沒有放大到符合視窗 {layout.Area}");
     }
 
     private static BitmapSource Bitmap()

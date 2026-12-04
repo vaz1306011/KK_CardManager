@@ -37,7 +37,7 @@
 
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button x:Name="OkButton" Content="套用" MinWidth="80" Margin="0,0,6,0" Click="OkButton_Click" />
-            <Button Content="取消" MinWidth="80" IsCancel="True" />
+            <Button Content="取消" MinWidth="80" IsCancel="True" Click="CancelButton_Click" />
         </StackPanel>
 
         <Button x:Name="AddButton" DockPanel.Dock="Bottom" HorizontalAlignment="Stretch" Margin="0,8,0,0"

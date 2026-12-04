@@ -18,6 +18,9 @@ public partial class CategoryWindow : Window
     private readonly string? _root;
     private readonly ObservableCollection<Row> _rows;
 
+    /// <summary>按了確定並已寫回設定（不是取消或直接關掉）。</summary>
+    public bool Saved { get; private set; }
+
     public CategoryWindow(Settings settings, SectionConfig section, string? root)
     {
         InitializeComponent();
@@ -121,11 +124,14 @@ public partial class CategoryWindow : Window
             _section.InboxFolder = inbox;
             _section.FavoriteFolder = fav;
             _settings.NestFindMenu = NestFindBox.IsChecked == true;
-            DialogResult = true;
+            Saved = true;
+            Close();
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, ex.Message, Title, MessageBoxImage.Warning);
         }
     }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
 }

@@ -50,10 +50,17 @@ public partial class TagSearchWindow : Window
     /// <summary>要變更的分類與項目：Add 為 true 是加到所有卡，false 是從所有卡拿掉。</summary>
     public IReadOnlyList<(CategoryConfig Category, string Item, bool Add)> Result { get; private set; } = [];
 
+    /// <summary>按了套用（不是取消或直接關掉）。</summary>
+    public bool Applied { get; private set; }
+
+    /// <summary>正在問要新增到哪個分類，避免重複開出選擇視窗。</summary>
+    private bool _choosing;
+
     public TagSearchWindow(Library lib, IReadOnlyList<Card> cards)
     {
         InitializeComponent();
         DialogWindow.HideMinMaxButtons(this);
+        Title = Card.WindowTitle("編輯 tag", cards);
         _categories = lib.Categories;
         _items = lib.Categories
             .SelectMany(c => lib.Items[c.Name].Select(i => new Entry(c, i, lib.IsFavoriteItem(c.Name, i))))
@@ -152,14 +159,26 @@ public partial class TagSearchWindow : Window
     }
 
     /// <summary>問要新增到哪個分類（只有一個分類時直接用它），加進清單並勾選。</summary>
-    private bool AddNew()
+    private async Task<bool> AddNewAsync()
     {
         var name = FilterText;
-        if (name.Length == 0 || _categories.Count == 0) return false;
-        int index = _categories.Count == 1
-            ? 0
-            : Dialog.Choose(this, $"要把「{name}」新增到哪個分類？", Title, _categories.Select(c => c.Name).ToList());
-        if (index < 0) return false;
+        if (name.Length == 0 || _categories.Count == 0 || _choosing) return false;
+        int index = 0;
+        if (_categories.Count > 1)
+        {
+            _choosing = true;
+            try
+            {
+                index = await Dialog.ChooseAsync(this, $"要把「{name}」新增到哪個分類？", Title,
+                    _categories.Select(c => c.Name).ToList());
+            }
+            finally
+            {
+                _choosing = false;
+            }
+        }
+        // 選擇時這個視窗可能已經關掉了
+        if (index < 0 || !IsLoaded) return false;
 
         var entry = new Entry(_categories[index], name, false, isNew: true);
         _items.Insert(0, entry);
@@ -170,14 +189,14 @@ public partial class TagSearchWindow : Window
     }
 
     /// <summary>把搜尋結果加到上面：有反白的項目就加它，沒有就新增。沒加成時傳回 false。</summary>
-    private bool AddSearchResult()
+    private async Task<bool> AddSearchResultAsync()
     {
         if (List.SelectedItem is Entry)
         {
             CheckHighlighted();
             return true;
         }
-        return AddButton.Visibility == Visibility.Visible && AddNew();
+        return AddButton.Visibility == Visibility.Visible && await AddNewAsync();
     }
 
     /// <summary>跟開啟時比較，只把有變的項目放進結果。</summary>
@@ -187,12 +206,13 @@ public partial class TagSearchWindow : Window
             .Where(i => i.IsChecked != null && i.IsChecked != i.Initial)
             .Select(i => (i.Config, i.Value, i.IsChecked == true))
             .ToList();
-        DialogResult = true;
+        Applied = true;
+        Close();
     }
 
     private void FilterBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
-    private void FilterBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    private async void FilterBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         switch (e.Key)
         {
@@ -208,13 +228,13 @@ public partial class TagSearchWindow : Window
                 break;
             case Key.Enter:
                 // 有搜尋文字就先加到上面，再直接套用
-                if (FilterText.Length == 0 || AddSearchResult()) Apply();
                 e.Handled = true;
+                if (FilterText.Length == 0 || await AddSearchResultAsync()) Apply();
                 break;
             case Key.Tab when FilterText.Length > 0 && Keyboard.Modifiers == ModifierKeys.None:
                 // 加到上面並清空搜尋，接著輸入下一個；空白時維持一般的 Tab 切換焦點
-                AddSearchResult();
                 e.Handled = true;
+                await AddSearchResultAsync();
                 break;
         }
     }
@@ -233,7 +253,9 @@ public partial class TagSearchWindow : Window
         }
     }
 
-    private void AddButton_Click(object sender, RoutedEventArgs e) => AddNew();
+    private async void AddButton_Click(object sender, RoutedEventArgs e) => await AddNewAsync();
 
     private void OkButton_Click(object sender, RoutedEventArgs e) => Apply();
+
+    private void CancelButton_Click(object sender, RoutedEventArgs e) => Close();
 }

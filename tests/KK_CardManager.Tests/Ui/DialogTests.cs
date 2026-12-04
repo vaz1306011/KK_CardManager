@@ -1,10 +1,8 @@
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Interop;
 using KK_CardManager.Core;
 using KK_CardManager.Tests.TestUtil;
 
@@ -18,15 +16,16 @@ public sealed class UiCollection
 
 /// <summary>
 /// 每種對話框都實際開出來再關掉：不能丟例外讓程式當掉、要在時間內關得掉（不會卡死），
-/// 開出來後不能一直蓋在主視窗上面（Windows 的擁有者要解除）。
+/// 開著時主視窗還能操作，也不能一直蓋在主視窗上面（像獨立的視窗）。
 /// </summary>
 [Collection(UiCollection.Name)]
 public sealed class DialogTests
 {
-    private static void AssertOpenedFloating(DialogReport r)
+    private static void AssertIndependent(DialogReport r)
     {
         Assert.Empty(r.Errors);
         Assert.NotNull(r.DialogType);
+        Assert.True(r.OwnerEnabled, "對話框開著時主視窗被停用了，不能操作");
         Assert.True(r.NativeOwnerCleared, "對話框開啟後仍被主視窗擁有，會一直蓋在主視窗上面");
         Assert.True(r.ShowInTaskbar, "對話框沒有顯示在工作列，被蓋住時找不回來");
     }
@@ -46,94 +45,114 @@ public sealed class DialogTests
     [Fact]
     public async Task 確認視窗按確定()
     {
-        MessageBoxResult result = default;
+        Task<MessageBoxResult>? result = null;
         var r = await UiThread.OpenDialog(
-            owner => result = Dialog.Show(owner, "要刪除嗎？", "測試", MessageBoxButton.OKCancel, MessageBoxImage.Warning),
+            owner => result = Dialog.ShowAsync(owner, "要刪除嗎？", "測試", MessageBoxButton.OKCancel, MessageBoxImage.Warning),
             dlg => Click(dlg, "確定"));
-        AssertOpenedFloating(r);
-        Assert.Equal(MessageBoxResult.OK, result);
+        AssertIndependent(r);
+        Assert.Equal(MessageBoxResult.OK, await result!);
+    }
+
+    [Fact]
+    public async Task 確認視窗按取消()
+    {
+        Task<MessageBoxResult>? result = null;
+        var r = await UiThread.OpenDialog(
+            owner => result = Dialog.ShowAsync(owner, "要刪除嗎？", "測試", MessageBoxButton.OKCancel),
+            dlg => Click(dlg, "取消"));
+        AssertIndependent(r);
+        Assert.Equal(MessageBoxResult.Cancel, await result!);
     }
 
     [Fact]
     public async Task 確認視窗直接關閉當作取消()
     {
-        MessageBoxResult result = default;
+        Task<MessageBoxResult>? result = null;
         var r = await UiThread.OpenDialog(
-            owner => result = Dialog.Show(owner, "要刪除嗎？", "測試", MessageBoxButton.YesNo));
-        AssertOpenedFloating(r);
-        Assert.Equal(MessageBoxResult.No, result);
+            owner => result = Dialog.ShowAsync(owner, "要刪除嗎？", "測試", MessageBoxButton.YesNo));
+        AssertIndependent(r);
+        Assert.Equal(MessageBoxResult.No, await result!);
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-
-    /// <summary>
-    /// 對話框被其他程式蓋住時點主視窗：主視窗被 ShowDialog 停用了，要把對話框帶到前面，不然看起來像卡死。
-    /// </summary>
     [Fact]
-    public async Task 對話框開著時點主視窗會帶出對話框()
+    public async Task 訊息視窗()
     {
-        const int WM_SETCURSOR = 0x20, WM_LBUTTONDOWN = 0x201, HTERROR = -2;
-        IntPtr handled = 0;
         var r = await UiThread.OpenDialog(
-            owner => Dialog.Show(owner, "要刪除嗎？", "測試", MessageBoxButton.OKCancel),
-            dlg =>
-            {
-                var ownerHwnd = new WindowInteropHelper(dlg.Owner).Handle;
-                // 模擬在停用的主視窗上按下滑鼠
-                handled = SendMessage(ownerHwnd, WM_SETCURSOR, ownerHwnd, (WM_LBUTTONDOWN << 16) | (HTERROR & 0xFFFF));
-                dlg.Close();
-            });
-        AssertOpenedFloating(r);
-        Assert.Equal(1, handled);
+            owner => Dialog.Show(owner, "完成", "測試", MessageBoxImage.Information),
+            dlg => Click(dlg, "確定"));
+        AssertIndependent(r);
     }
 
     [Fact]
     public async Task 選擇視窗()
     {
-        int result = -2;
+        Task<int>? result = null;
         var r = await UiThread.OpenDialog(
-            owner => result = Dialog.Choose(owner, "選一個", "測試", ["甲", "乙", "丙"]),
+            owner => result = Dialog.ChooseAsync(owner, "選一個", "測試", ["甲", "乙", "丙"]),
             dlg => Click(dlg, "乙"));
-        AssertOpenedFloating(r);
-        Assert.Equal(1, result);
+        AssertIndependent(r);
+        Assert.Equal(1, await result!);
+    }
+
+    [Fact]
+    public async Task 選擇視窗取消()
+    {
+        Task<int>? result = null;
+        var r = await UiThread.OpenDialog(
+            owner => result = Dialog.ChooseAsync(owner, "選一個", "測試", ["甲", "乙"]),
+            dlg => Click(dlg, "取消"));
+        AssertIndependent(r);
+        Assert.Equal(-1, await result!);
     }
 
     [Fact]
     public async Task 勾選視窗()
     {
-        bool[]? result = null;
+        Task<bool[]?>? result = null;
         var r = await UiThread.OpenDialog(
-            owner => result = Dialog.Checklist(owner, "勾選", "測試", [("甲", true), ("乙", false)]),
+            owner => result = Dialog.ChecklistAsync(owner, "勾選", "測試", [("甲", true), ("乙", false)]),
             dlg =>
             {
                 Find<CheckBox>(dlg).Last().IsChecked = true;
                 Click(dlg, "確定");
             });
-        AssertOpenedFloating(r);
-        Assert.Equal([true, true], result);
+        AssertIndependent(r);
+        var checks = await result!;
+        Assert.Equal(new[] { true, true }, checks);
     }
 
     [Fact]
     public async Task 輸入視窗()
     {
-        string[]? result = null;
+        Task<string[]?>? result = null;
         var r = await UiThread.OpenDialog(
-            owner => result = Dialog.InputFields(owner, "改名", "測試", [("姓", "舊"), ("名", "名字")]),
+            owner => result = Dialog.InputFieldsAsync(owner, "改名", "測試", [("姓", "舊"), ("名", "名字")]),
             dlg =>
             {
                 Find<TextBox>(dlg).First().Text = "新";
                 Click(dlg, "確定");
             });
-        AssertOpenedFloating(r);
-        Assert.Equal(["新", "名字"], result);
+        AssertIndependent(r);
+        var fields = await result!;
+        Assert.Equal(new[] { "新", "名字" }, fields);
+    }
+
+    [Fact]
+    public async Task 輸入視窗取消()
+    {
+        Task<string?>? result = null;
+        var r = await UiThread.OpenDialog(
+            owner => result = Dialog.InputAsync(owner, "改名", "測試", "舊"),
+            dlg => Click(dlg, "取消"));
+        AssertIndependent(r);
+        Assert.Null(await result!);
     }
 
     [Fact]
     public async Task 從對話框再開對話框()
     {
-        // 例如類別設定視窗裡跳出錯誤訊息
-        MessageBoxResult inner = default;
+        // 例如編輯 tag 視窗裡問要新增到哪個分類
+        Task<MessageBoxResult>? inner = null;
         bool innerOpened = false;
         var r = await UiThread.OpenDialog(
             owner => Dialog.Show(owner, "外層", "測試"),
@@ -147,64 +166,110 @@ public sealed class DialogTests
                     timer.Stop();
                     innerOpened = true;
                     Click(w, "確定");
+                    outer.Close();
                 };
                 timer.Start();
-                inner = Dialog.Show(outer, "內層", "測試");
-                outer.Close();
+                inner = Dialog.ShowAsync(outer, "內層", "測試");
             });
-        AssertOpenedFloating(r);
+        AssertIndependent(r);
         Assert.True(innerOpened);
-        Assert.Equal(MessageBoxResult.OK, inner);
+        Assert.Equal(MessageBoxResult.OK, await inner!);
     }
 
     [Fact]
-    public async Task 編輯tag視窗()
+    public async Task 編輯tag視窗套用()
     {
         using var tmp = new TempDir();
         var (lib, card) = TestLibrary.WithOneCard(tmp);
-        bool? result = null;
-        var r = await UiThread.OpenDialog(owner =>
-            result = new TagSearchWindow(lib, [card]).Floating(owner).ShowDialog());
-        AssertOpenedFloating(r);
-        Assert.NotEqual(true, result);
+        TagSearchWindow? win = null;
+        string? title = null;
+        var r = await UiThread.OpenDialog(
+            owner => (win = new TagSearchWindow(lib, [card]).Floating(owner)).Show(),
+            dlg =>
+            {
+                title = dlg.Title;
+                Click(dlg, "套用");
+            });
+        AssertIndependent(r);
+        Assert.Equal("編輯 tag - 春野 櫻(KK_014000.png)", title);
+        Assert.True(await UiThread.Dispatcher.InvokeAsync(() => win!.Applied));
     }
 
     [Fact]
-    public async Task 類別設定視窗()
+    public async Task 編輯tag視窗取消()
+    {
+        using var tmp = new TempDir();
+        var (lib, card) = TestLibrary.WithOneCard(tmp);
+        TagSearchWindow? win = null;
+        var r = await UiThread.OpenDialog(
+            owner => (win = new TagSearchWindow(lib, [card]).Floating(owner)).Show(),
+            dlg => Click(dlg, "取消"));
+        AssertIndependent(r);
+        Assert.False(await UiThread.Dispatcher.InvokeAsync(() => win!.Applied));
+    }
+
+    [Fact]
+    public async Task 類別設定視窗取消()
     {
         var settings = new Settings();
-        bool? result = null;
-        var r = await UiThread.OpenDialog(owner =>
-            result = new CategoryWindow(settings, settings.Sections[0], null).Floating(owner).ShowDialog());
-        AssertOpenedFloating(r);
-        Assert.NotEqual(true, result);
+        CategoryWindow? win = null;
+        var r = await UiThread.OpenDialog(
+            owner => (win = new CategoryWindow(settings, settings.Sections[0], null).Floating(owner)).Show(),
+            dlg => Click(dlg, "取消"));
+        AssertIndependent(r);
+        Assert.False(await UiThread.Dispatcher.InvokeAsync(() => win!.Saved));
     }
 
     [Fact]
     public async Task 模組檢查視窗()
     {
-        // 不是 ShowDialog，主視窗開著時可以同時操作
-        var r = await UiThread.OpenDialog(owner =>
-            new ModCheckWindow([], @"C:\不存在的遊戲資料夾", [], 0).Floating(owner).Show());
-        AssertOpenedFloating(r);
+        using var tmp = new TempDir();
+        var (_, card) = TestLibrary.WithOneCard(tmp);
+        string? title = null;
+        var r = await UiThread.OpenDialog(
+            owner => new ModCheckWindow([card], @"C:\不存在的遊戲資料夾", [], 0).Floating(owner).Show(),
+            dlg =>
+            {
+                title = dlg.Title;
+                dlg.Close();
+            });
+        AssertIndependent(r);
+        Assert.Equal("模組檢查 - 春野 櫻(KK_014000.png)", title);
+    }
+
+    private static IEnumerable<(string File, int Line, string Text)> SourceLines(string pattern)
+    {
+        var src = Path.Combine(TestLibrary.RepoRoot, "src", "KK_CardManager");
+        var sep = Path.DirectorySeparatorChar;
+        return Directory.EnumerateFiles(src, pattern, SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
+            .SelectMany(f => File.ReadLines(f).Select((line, i) => (Path.GetFileName(f), i + 1, line)));
     }
 
     /// <summary>
-    /// 程式碼裡不能直接設定 Owner 開視窗（會一直蓋在主視窗上面，ShowDialog 後再改 Owner 會當掉），
-    /// 一律用 DialogWindow.Floating。
+    /// 開視窗一律用 DialogWindow.Floating（不直接設定 Owner），也不用 ShowDialog：
+    /// 直接設 Owner 會一直蓋在主視窗上面，ShowDialog 會停用主視窗（而且顯示後再改 Owner 會當掉）。
+    /// 選資料夾等系統對話框（ShowDialog(this)）不算。
     /// </summary>
     [Fact]
-    public void 開視窗都要用Floating()
+    public void 開視窗都要用Floating而且不能用ShowDialog()
     {
-        var src = Path.Combine(TestLibrary.RepoRoot, "src", "KK_CardManager");
-        var offenders = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                        && Path.GetFileName(f) != "DialogWindow.cs")
-            .SelectMany(f => File.ReadLines(f).Select((line, i) => (f, line, i)))
-            .Where(x => Regex.IsMatch(x.line, @"\bOwner\s*=[^=]"))
-            .Select(x => $"{Path.GetFileName(x.f)}:{x.i + 1}: {x.line.Trim()}")
+        var offenders = SourceLines("*.cs")
+            .Where(x => x.File != "DialogWindow.cs"
+                        && (Regex.IsMatch(x.Text, @"\bOwner\s*=[^=]") || Regex.IsMatch(x.Text, @"\.ShowDialog\(\)")))
+            .Select(x => $"{x.File}:{x.Line}: {x.Text.Trim()}")
             .ToList();
-        Assert.True(offenders.Count == 0, "請改用 .Floating(owner)：\n" + string.Join("\n", offenders));
+        Assert.True(offenders.Count == 0, "請改用 .Floating(owner) 和 ShowAndWaitAsync()：\n" + string.Join("\n", offenders));
+    }
+
+    /// <summary>非模式的視窗按 IsCancel 的按鈕不會自己關掉，取消按鈕都要有 Click 關閉視窗。</summary>
+    [Fact]
+    public void 取消按鈕都會關閉視窗()
+    {
+        var offenders = SourceLines("*.xaml")
+            .Where(x => x.Text.Contains("IsCancel=\"True\"") && !x.Text.Contains("Click="))
+            .Select(x => $"{x.File}:{x.Line}: {x.Text.Trim()}")
+            .ToList();
+        Assert.True(offenders.Count == 0, "取消按鈕沒有 Click：\n" + string.Join("\n", offenders));
     }
 }

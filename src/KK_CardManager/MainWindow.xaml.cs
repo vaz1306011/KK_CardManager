@@ -241,15 +241,17 @@ public partial class MainWindow : Window
     };
 
     /// <summary>欄位標題右鍵「編輯欄位…」：勾選要顯示的欄位。</summary>
-    private void EditColumns_Click(object sender, RoutedEventArgs e)
+    private async void EditColumns_Click(object sender, RoutedEventArgs e)
     {
         if (_allColumns.Count == 0) return;
         // 依目前畫面上的順序列出，隱藏的欄位排在它原本的位置
         var cols = FullColumnOrder().Select(c => (c, key: ColumnKey(c)!)).ToList();
-        var hidden = Section.HiddenColumns;
-        var result = Dialog.Checklist(this, "勾選要顯示的欄位：", Title,
-            cols.Select(x => (ColumnLabel(x.c, x.key), !hidden.Contains(x.key))).ToList());
-        if (result == null) return;
+        var section = Section;
+        var result = await Dialog.ChecklistAsync(this, "勾選要顯示的欄位：", Title,
+            cols.Select(x => (ColumnLabel(x.c, x.key), !section.HiddenColumns.Contains(x.key))).ToList());
+        // 勾選時切換了區塊，欄位已經不一樣了
+        if (result == null || Section != section) return;
+        var hidden = section.HiddenColumns;
         if (!result.Any(v => v))
         {
             Dialog.Show(this, "至少要顯示一個欄位。", Title);
@@ -836,13 +838,14 @@ public partial class MainWindow : Window
     }
 
     /// <summary>右鍵「編輯 tag…」：顯示目前的 tag 可拿掉，也可在所有分類裡搜尋新增（每個分類可以多個），套用到所有選取的卡。</summary>
-    private void CardTag_Click(object sender, RoutedEventArgs e)
+    private async void CardTag_Click(object sender, RoutedEventArgs e)
     {
         var cards = SelectedCards;
         if (_lib == null || cards.Count == 0) return;
         var lib = _lib;
         var win = new TagSearchWindow(lib, cards).Floating(this);
-        if (win.ShowDialog() != true) return;
+        await win.ShowAndWaitAsync();
+        if (!win.Applied || !StillCurrent(lib, ref cards)) return;
         // 先記下卡片：第一個分類設完後卡片可能離開目前的篩選、選取被清掉
         foreach (var g in win.Result.GroupBy(r => r.Category))
         {
@@ -1107,9 +1110,10 @@ public partial class MainWindow : Window
         ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : "刪除這個項目…";
     }
 
-    private void ItemDelete_Click(object sender, RoutedEventArgs e)
+    private async void ItemDelete_Click(object sender, RoutedEventArgs e)
     {
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        var lib = _lib;
         var all = _lib.CardsInItem(cat, item);
         var only = _lib.CardsOnlyInItem(cat, item);
         var display = item.Replace('\\', '/');
@@ -1120,12 +1124,13 @@ public partial class MainWindow : Window
         if (_lib.IsFavoriteItem(cat.Name, item))
             msg += "\n它目前是最愛項目，最愛資料夾裡的 junction 也會一起刪除。";
         msg += "\n\n最後會刪除這個資料夾。";
-        if (Dialog.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK
+            || !ItemStillExists(lib, cat, item))
             return;
 
         try
         {
-            var leftover = _lib.DeleteItem(cat, item);
+            var leftover = lib.DeleteItem(cat, item);
             if (leftover.Count > 0)
                 Dialog.Show(this,
                     "資料夾裡還有其他檔案，所以保留了資料夾：\n" + string.Join("\n", leftover.Take(20)), Title);
@@ -1182,23 +1187,24 @@ public partial class MainWindow : Window
         next.IsSelected = true;
     }
 
-    private void ItemRename_Click(object sender, RoutedEventArgs e)
+    private async void ItemRename_Click(object sender, RoutedEventArgs e)
     {
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
+        var lib = _lib;
         var sep = item.LastIndexOf('\\');
         var name = sep < 0 ? item : item[(sep + 1)..];
-        var input = Dialog.Input(this, $"把{cat.Name}「{item.Replace('\\', '/')}」改名為：", Title, name);
-        if (input == null || input.Trim() == name) return;
+        var input = await Dialog.InputAsync(this, $"把{cat.Name}「{item.Replace('\\', '/')}」改名為：", Title, name);
+        if (input == null || input.Trim() == name || !ItemStillExists(lib, cat, item)) return;
 
         string newItem;
         List<string> favErrors;
         try
         {
-            (newItem, favErrors) = _lib.RenameItem(cat, item, input);
+            (newItem, favErrors) = lib.RenameItem(cat, item, input);
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxImage.Warning);
             return;
         }
 
@@ -1249,19 +1255,20 @@ public partial class MainWindow : Window
         OpenUrl(_lib.GetItemUrl(cat, item));
     }
 
-    private void ItemEditUrl_Click(object sender, RoutedEventArgs e)
+    private async void ItemEditUrl_Click(object sender, RoutedEventArgs e)
     {
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
-        var input = Dialog.Input(this, $"{cat.Name}「{item.Replace('\\', '/')}」的網站（留空代表清除）：", Title,
-            _lib.GetItemUrl(cat, item) ?? "");
-        if (input == null) return;
+        var lib = _lib;
+        var input = await Dialog.InputAsync(this, $"{cat.Name}「{item.Replace('\\', '/')}」的網站（留空代表清除）：", Title,
+            lib.GetItemUrl(cat, item) ?? "");
+        if (input == null || !ItemStillExists(lib, cat, item)) return;
         try
         {
-            _lib.SetItemUrl(cat, item, input);
+            lib.SetItemUrl(cat, item, input);
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "設定網站失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "設定網站失敗：" + ex.Message, Title, MessageBoxImage.Warning);
         }
     }
 
@@ -1553,7 +1560,7 @@ public partial class MainWindow : Window
             UpdateStatus();
             if (used.Count == 0)
             {
-                Dialog.Show(this, $"檢查了 {cards.Count} 張卡，都沒有用到模組。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                Dialog.Show(this, $"檢查了 {cards.Count} 張卡，都沒有用到模組。", Title, MessageBoxImage.Information);
                 return;
             }
             var win = new ModCheckWindow(cards, gameRoot, used, installedCount).Floating(this);
@@ -1563,7 +1570,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             UpdateStatus();
-            Dialog.Show(this, "檢查模組失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "檢查模組失敗：" + ex.Message, Title, MessageBoxImage.Warning);
         }
         finally
         {
@@ -1572,24 +1579,26 @@ public partial class MainWindow : Window
     }
 
     /// <summary>右鍵「編輯網站…」：套用到所有選取的卡，預設顯示第一張的網址。</summary>
-    private void CardEditUrl_Click(object sender, RoutedEventArgs e)
+    private async void CardEditUrl_Click(object sender, RoutedEventArgs e)
     {
         var cards = SelectedCards;
         if (_lib == null || cards.Count == 0) return;
+        var lib = _lib;
+        var title = Card.WindowTitle("編輯網站", cards);
         var target = cards.Count == 1 ? $"「{cards[0].DisplayName}」" : $"選取的 {cards.Count} 張卡";
-        var input = Dialog.Input(this, $"{target}的網站（留空代表清除）：", Title, cards[0].Url ?? "");
-        if (input == null) return;
+        var input = await Dialog.InputAsync(this, $"{target}的網站（留空代表清除）：", title, cards[0].Url ?? "");
+        if (input == null || !StillCurrent(lib, ref cards)) return;
 
         var errors = new List<string>();
         foreach (var c in cards)
         {
             try
             {
-                _lib.SetCardUrl(c, input);
+                lib.SetCardUrl(c, input);
             }
             catch (InvalidOperationException ex)
             {
-                Dialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                Dialog.Show(this, ex.Message, title, MessageBoxImage.Warning);
                 return;
             }
             catch (Exception ex)
@@ -1598,7 +1607,7 @@ public partial class MainWindow : Window
             }
         }
         if (errors.Count > 0)
-            Dialog.Show(this, "部分卡片設定網站失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+            Dialog.Show(this, "部分卡片設定網站失敗：\n" + string.Join("\n", errors.Take(20)), title);
     }
 
     private void OpenUrl(string? url)
@@ -1718,27 +1727,33 @@ public partial class MainWindow : Window
 
     private void CardRenameFile_Click(object sender, RoutedEventArgs e) => RenameSelectedFile();
 
-    private void RenameSelectedFile()
+    private async void RenameSelectedFile()
     {
         if (_lib == null || SelectedCards is not [var card]) return;
+        var lib = _lib;
+        var title = Card.WindowTitle("重新命名檔案", [card]);
         var name = Path.GetFileNameWithoutExtension(card.FileName);
-        var input = Dialog.Input(this, $"把「{card.FileName}」改名為：", Title, name);
-        if (input == null || input.Trim() == name) return;
+        var input = await Dialog.InputAsync(this, $"把「{card.FileName}」改名為：", title, name);
+        if (input == null || !CardStillExists(lib, card)) return;
+        // 開著時可能已經從別的地方改過名了，跟現在的檔名比
+        if (input.Trim() == Path.GetFileNameWithoutExtension(card.FileName)) return;
         try
         {
-            _lib.RenameFile(card, input);
+            lib.RenameFile(card, input);
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "改名失敗：" + ex.Message, title, MessageBoxImage.Warning);
             return;
         }
         RefreshView();
     }
 
-    private void CardRenameChara_Click(object sender, RoutedEventArgs e)
+    private async void CardRenameChara_Click(object sender, RoutedEventArgs e)
     {
         if (_lib == null || SelectedCards is not [var card] || card.GameName == null) return;
+        var lib = _lib;
+        var title = Card.WindowTitle("修改角色名稱", [card]);
         string last, first;
         try
         {
@@ -1746,19 +1761,19 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, ex.Message, title, MessageBoxImage.Warning);
             return;
         }
-        var input = Dialog.InputFields(this, $"修改「{card.FileName}」的角色名稱（會直接改寫卡片檔案）：", Title,
+        var input = await Dialog.InputFieldsAsync(this, $"修改「{card.FileName}」的角色名稱（會直接改寫卡片檔案）：", title,
             [("姓", last), ("名", first)]);
-        if (input == null || (input[0].Trim() == last && input[1].Trim() == first)) return;
+        if (input == null || (input[0].Trim() == last && input[1].Trim() == first) || !CardStillExists(lib, card)) return;
         try
         {
-            _lib.RenameChara(card, input[0], input[1]);
+            lib.RenameChara(card, input[0], input[1]);
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "修改失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "修改失敗：" + ex.Message, title, MessageBoxImage.Warning);
             return;
         }
         RefreshView();
@@ -1772,11 +1787,13 @@ public partial class MainWindow : Window
     /// 右鍵「轉成 KK 卡…」/「轉成 KKS 卡…」：把選取的卡直接改寫成另一個遊戲的卡。
     /// 只改卡片標記和 Parameter 版本，來回轉換會得到和原本完全相同的檔案。
     /// </summary>
-    private void ConvertSelected(bool toSunshine)
+    private async void ConvertSelected(bool toSunshine)
     {
         var cards = SelectedCards.Where(c => c.GameName != null && c.IsSunshine != toSunshine).ToList();
         if (_lib == null || cards.Count == 0) return;
+        var lib = _lib;
         var (from, to) = toSunshine ? ("KK", "KKS") : ("KKS", "KK");
+        var title = Card.WindowTitle($"轉成 {to} 卡", cards);
         var target = cards.Count == 1 ? $"「{cards[0].DisplayName}」" : $"{cards.Count} 張 {from} 卡";
         var msg = $"要把{target}轉成 {to} 卡嗎？\n\n"
                   + "會直接改寫卡片檔案（作者、作品等所有位置的連結一起更新），只改卡片標記和 Parameter 版本，"
@@ -1784,38 +1801,43 @@ public partial class MainWindow : Window
         msg += toSunshine
             ? "\n\nKK 遊戲讀 KKS 卡時會跳過 Parameter（姓名、個性、聲音等都變成預設值）。"
             : "\n\n用到 KKS 才有的原版物件或模組的部位，在 KK 裡可能會顯示不出來。";
-        if (Dialog.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (await Dialog.ShowAsync(this, msg, title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK
+            || !StillCurrent(lib, ref cards)) return;
+        // 確認時可能已經轉過了
+        cards = cards.Where(c => c.IsSunshine != toSunshine).ToList();
 
         var errors = new List<string>();
         foreach (var c in cards)
         {
-            try { _lib.ConvertGame(c, toSunshine); }
+            try { lib.ConvertGame(c, toSunshine); }
             catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
         }
         UpdateCounts();
         RefreshView();
         StatusText.Text = $"已把 {cards.Count - errors.Count} 張卡轉成 {to} 卡";
         if (errors.Count > 0)
-            Dialog.Show(this, "部分卡片轉換失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+            Dialog.Show(this, "部分卡片轉換失敗：\n" + string.Join("\n", errors.Take(20)), title);
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();
 
-    private void DeleteSelected()
+    private async void DeleteSelected()
     {
         var cards = SelectedCards;
         if (_lib == null || cards.Count == 0) return;
-        var r = Dialog.Show(this,
+        var lib = _lib;
+        var title = Card.WindowTitle("刪除", cards);
+        var r = await Dialog.ShowAsync(this,
             $"要把 {cards.Count} 張卡片（包含作者、作品等所有位置的連結）移到資源回收筒嗎？",
-            Title, MessageBoxButton.OKCancel, MessageBoxImage.Question);
-        if (r != MessageBoxResult.OK) return;
+            title, MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (r != MessageBoxResult.OK || !StillCurrent(lib, ref cards)) return;
 
         var errors = new List<string>();
         foreach (var c in cards)
         {
             try
             {
-                _lib.Delete(c);
+                lib.Delete(c);
                 _cards.Remove(c);
             }
             catch (Exception ex)
@@ -1826,7 +1848,7 @@ public partial class MainWindow : Window
         UpdateCounts();
         RefreshView();
         if (errors.Count > 0)
-            Dialog.Show(this, "部分卡片刪除失敗：\n" + string.Join("\n", errors.Take(20)), Title);
+            Dialog.Show(this, "部分卡片刪除失敗：\n" + string.Join("\n", errors.Take(20)), title);
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1941,13 +1963,40 @@ public partial class MainWindow : Window
         _ = LoadSectionAsync();
     }
 
-    private void Categories_Click(object sender, RoutedEventArgs e)
+    private CategoryWindow? _categoryWindow;
+
+    private async void Categories_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new CategoryWindow(_settings, Section, _lib?.Root).Floating(this);
-        if (dlg.ShowDialog() != true) return;
+        // 同時只開一個，避免兩個視窗互相蓋掉設定
+        if (_categoryWindow != null)
+        {
+            _categoryWindow.Activate();
+            return;
+        }
+        var dlg = _categoryWindow = new CategoryWindow(_settings, Section, _lib?.Root).Floating(this);
+        await dlg.ShowAndWaitAsync();
+        _categoryWindow = null;
+        if (!dlg.Saved) return;
         SaveSettings();
         _ = LoadSectionAsync();
     }
+
+    /// <summary>
+    /// 對話框開著時主視窗還能操作：回來時區塊可能換了、卡片可能刪掉了。
+    /// 區塊換了傳回 false；卡片只留下還在的，全部不在了也傳回 false。
+    /// </summary>
+    private bool StillCurrent(Library lib, ref List<Card> cards)
+    {
+        if (_lib != lib) return false;
+        var alive = lib.Cards.ToHashSet();
+        cards = cards.Where(alive.Contains).ToList();
+        return cards.Count > 0;
+    }
+
+    private bool CardStillExists(Library lib, Card card) => _lib == lib && lib.Cards.Contains(card);
+
+    private bool ItemStillExists(Library lib, CategoryConfig cat, string item) =>
+        _lib == lib && lib.Items.TryGetValue(cat.Name, out var items) && items.Contains(item, StringComparer.OrdinalIgnoreCase);
 
     #endregion
 }

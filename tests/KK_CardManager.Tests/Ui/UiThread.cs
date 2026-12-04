@@ -14,6 +14,9 @@ public sealed class DialogReport
     /// <summary>開啟後 Windows 的擁有者已經解除（不會一直蓋在主視窗上面）。</summary>
     public bool NativeOwnerCleared { get; set; }
 
+    /// <summary>對話框開著時主視窗還能操作（沒有被停用）。</summary>
+    public bool OwnerEnabled { get; set; }
+
     /// <summary>對話框有顯示在工作列（被其他視窗蓋住時找得回來）。</summary>
     public bool ShowInTaskbar { get; set; }
 
@@ -35,6 +38,9 @@ public static class UiThread
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr hWnd);
 
     private static readonly Lazy<Dispatcher> Instance = new(Start);
     private static DialogReport? _current;
@@ -81,7 +87,7 @@ public static class UiThread
     }
 
     /// <summary>
-    /// 建一個主視窗，用 <paramref name="open"/> 從它開出對話框（可以是 ShowDialog 也可以是 Show），
+    /// 建一個主視窗，用 <paramref name="open"/> 從它開出對話框，
     /// 對話框載入後交給 <paramref name="interact"/> 操作（預設直接關閉），等對話框關掉才結束。
     /// </summary>
     public static async Task<DialogReport> OpenDialog(Action<Window> open, Action<Window>? interact = null)
@@ -129,6 +135,7 @@ public static class UiThread
                 report.DialogType = dlg.GetType();
                 report.NativeOwnerCleared = cleared;
                 report.ShowInTaskbar = dlg.ShowInTaskbar;
+                report.OwnerEnabled = IsWindowEnabled(new WindowInteropHelper(owner).Handle);
                 dlg.Closed += (_, _) => done.TrySetResult();
                 try
                 {

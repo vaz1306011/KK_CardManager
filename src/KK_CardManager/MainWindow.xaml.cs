@@ -953,8 +953,10 @@ public partial class MainWindow : Window
         CardOpenUrlMenu.IsEnabled = url != null;
         CardOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         CardEditUrlMenu.IsEnabled = _lib != null && sel.Count > 0;
-        CardConvertMenu.Visibility = _lib?.Section.CardType == CardType.Chara ? Visibility.Visible : Visibility.Collapsed;
-        CardConvertMenu.IsEnabled = _lib != null && sel.Any(c => c.IsSunshine);
+        var charaVis = _lib?.Section.CardType == CardType.Chara ? Visibility.Visible : Visibility.Collapsed;
+        CardToKKMenu.Visibility = CardToKKSMenu.Visibility = charaVis;
+        CardToKKMenu.IsEnabled = _lib != null && sel.Any(c => c.IsSunshine);
+        CardToKKSMenu.IsEnabled = _lib != null && sel.Any(c => c.GameName != null && !c.IsSunshine);
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -1735,26 +1737,37 @@ public partial class MainWindow : Window
         RefreshView();
     }
 
-    /// <summary>右鍵「轉成 KK 卡…」：把選取的卡裡 Koikatsu Sunshine 的卡直接改寫成 KK 卡。</summary>
-    private void CardConvert_Click(object sender, RoutedEventArgs e)
+    private void CardToKK_Click(object sender, RoutedEventArgs e) => ConvertSelected(toSunshine: false);
+
+    private void CardToKKS_Click(object sender, RoutedEventArgs e) => ConvertSelected(toSunshine: true);
+
+    /// <summary>
+    /// 右鍵「轉成 KK 卡…」/「轉成 KKS 卡…」：把選取的卡直接改寫成另一個遊戲的卡。
+    /// 只改卡片標記和 Parameter 版本，來回轉換會得到和原本完全相同的檔案。
+    /// </summary>
+    private void ConvertSelected(bool toSunshine)
     {
-        var cards = SelectedCards.Where(c => c.IsSunshine).ToList();
+        var cards = SelectedCards.Where(c => c.GameName != null && c.IsSunshine != toSunshine).ToList();
         if (_lib == null || cards.Count == 0) return;
-        var target = cards.Count == 1 ? $"「{cards[0].DisplayName}」" : $"{cards.Count} 張 KKS 卡";
-        var msg = $"要把{target}轉成 KK 卡嗎？\n\n"
+        var (from, to) = toSunshine ? ("KK", "KKS") : ("KKS", "KK");
+        var target = cards.Count == 1 ? $"「{cards[0].DisplayName}」" : $"{cards.Count} 張 {from} 卡";
+        var msg = $"要把{target}轉成 {to} 卡嗎？\n\n"
                   + "會直接改寫卡片檔案（作者、作品等所有位置的連結一起更新），只改卡片標記和 Parameter 版本，"
-                  + "外觀、服裝和外掛資料都不變。\n用到 KKS 才有的原版物件或模組的部位，在 KK 裡可能會顯示不出來。";
+                  + $"外觀、服裝和外掛資料都不變；之後再轉回 {from} 卡會得到和現在完全相同的檔案。";
+        msg += toSunshine
+            ? "\n\nKK 遊戲讀 KKS 卡時會跳過 Parameter（姓名、個性、聲音等都變成預設值）。"
+            : "\n\n用到 KKS 才有的原版物件或模組的部位，在 KK 裡可能會顯示不出來。";
         if (Dialog.Show(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
         var errors = new List<string>();
         foreach (var c in cards)
         {
-            try { _lib.ConvertToKK(c); }
+            try { _lib.ConvertGame(c, toSunshine); }
             catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
         }
         UpdateCounts();
         RefreshView();
-        StatusText.Text = $"已把 {cards.Count - errors.Count} 張卡轉成 KK 卡";
+        StatusText.Text = $"已把 {cards.Count - errors.Count} 張卡轉成 {to} 卡";
         if (errors.Count > 0)
             Dialog.Show(this, "部分卡片轉換失敗：\n" + string.Join("\n", errors.Take(20)), Title);
     }

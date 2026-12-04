@@ -714,13 +714,13 @@ public sealed class Library
     }
 
     /// <summary>
-    /// 把 Koikatsu Sunshine 的卡轉成 KK 卡：直接改寫卡片檔案，所有硬連結會一起更新，
-    /// 匯入時間（檔案建立時間）不變。
+    /// KK 卡和 Koikatsu Sunshine 卡互相轉換：直接改寫卡片檔案，所有硬連結會一起更新，
+    /// 匯入時間（檔案建立時間）不變。來回轉換會得到和原本完全相同的檔案。
     /// </summary>
-    public void ConvertToKK(Card card)
+    public void ConvertGame(Card card, bool toSunshine)
     {
         var path = card.Paths[0];
-        FileUtil.WithWritable(path, () => CharaCardEditor.ConvertToKK(path));
+        FileUtil.WithWritable(path, () => CharaCardEditor.ConvertGame(path, toSunshine));
         var info = CardReader.Read(path);
         card.GameName = info.Name ?? "";
         card.IsSunshine = info.IsSunshine;

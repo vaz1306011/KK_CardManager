@@ -540,27 +540,21 @@ public partial class OutfitWindow : Window
     /// 關閉視窗（或主程式）前確認還沒套用的順序：寫入、不寫入，或取消（傳回 false，留在視窗）。
     /// 同時被要求好幾次時只問一次；確認過之後不再問。
     /// </summary>
-    public Task<bool> ConfirmCloseAsync() => _confirmingClose ??= ConfirmClose();
+    public Task<bool> ConfirmCloseAsync() =>
+        _confirmingClose is { IsCompleted: false } asking ? asking : _confirmingClose = ConfirmClose();
 
     private async Task<bool> ConfirmClose()
     {
-        try
+        if (HasPendingOrder && CurrentPending() is { } pending
+            && ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is var (msg, warn))
         {
-            if (HasPendingOrder && CurrentPending() is { } pending
-                && ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is var (msg, warn))
-            {
-                var r = await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNoCancel,
-                    warn ? MessageBoxImage.Warning : MessageBoxImage.Question);
-                if (r == MessageBoxResult.Cancel) return false;
-                if (r == MessageBoxResult.Yes && !Write(CurrentPending() ?? pending)) return false;
-            }
-            _closeConfirmed = true;
-            return true;
+            var r = await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNoCancel,
+                warn ? MessageBoxImage.Warning : MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) return false;
+            if (r == MessageBoxResult.Yes && !Write(CurrentPending() ?? pending)) return false;
         }
-        finally
-        {
-            _confirmingClose = null;
-        }
+        _closeConfirmed = true;
+        return true;
     }
 
     #endregion

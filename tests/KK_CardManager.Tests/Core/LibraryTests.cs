@@ -267,7 +267,8 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal("https://example.com/chara", Only(Reload()).Url);
 
         // 清除後不再依檔名自動比對
-        var (lib2, card2) = (Reload(), Only(Reload()));
+        var lib2 = Reload();
+        var card2 = Only(lib2);
         lib2.RenameFile(card2, "KK_1.png");
         lib2.SetCardUrl(card2, "");
         Assert.Null(Only(Reload()).Url);

@@ -8,8 +8,8 @@ namespace KK_CardManager.Tests.Ui;
 /// <summary>開啟對話框測試的結果。</summary>
 public sealed class DialogReport
 {
-    /// <summary>被開出來的對話框，沒開出來時為 null。</summary>
-    public Window? Dialog { get; set; }
+    /// <summary>被開出來的對話框類型，沒開出來時為 null（視窗本身屬於 UI 執行緒，測試執行緒不能碰）。</summary>
+    public Type? DialogType { get; set; }
 
     /// <summary>開啟後 Windows 的擁有者已經解除（不會一直蓋在主視窗上面）。</summary>
     public bool NativeOwnerCleared { get; set; }
@@ -80,9 +80,6 @@ public static class UiThread
             try { w.Close(); } catch (Exception) { }
     }
 
-    /// <summary>在 UI 執行緒上執行並等結果。</summary>
-    public static Task<T> InvokeAsync<T>(Func<T> func) => Dispatcher.InvokeAsync(func).Task;
-
     /// <summary>
     /// 建一個主視窗，用 <paramref name="open"/> 從它開出對話框（可以是 ShowDialog 也可以是 Show），
     /// 對話框載入後交給 <paramref name="interact"/> 操作（預設直接關閉），等對話框關掉才結束。
@@ -92,11 +89,14 @@ public static class UiThread
         var report = new DialogReport();
         var done = report.Done;
         Window? owner = null;
+        HashSet<Window> before = [];
 
         // ShowDialog 會一直佔著這個呼叫到對話框關閉，所以不在這裡等，下面連同 done 一起限時等待
         var opening = Dispatcher.InvokeAsync(() =>
         {
             _current = report;
+            // 前面測試沒關掉的視窗不算，只找這次開出來的
+            before = Application.Current.Windows.OfType<Window>().ToHashSet();
             owner = new Window
             {
                 Title = "測試主視窗",
@@ -119,14 +119,14 @@ public static class UiThread
                     timer.Stop();
                     return;
                 }
-                var dlg = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w != owner && w.IsLoaded);
+                var dlg = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w != owner && !before.Contains(w) && w.IsLoaded);
                 if (dlg == null) return;
                 var hwnd = new WindowInteropHelper(dlg).Handle;
                 bool cleared = GetWindow(hwnd, GW_OWNER) == IntPtr.Zero;
                 // 擁有者是在載入後才解除的，給它一點時間
                 if (!cleared && DateTime.UtcNow - started < TimeSpan.FromSeconds(3)) return;
                 timer.Stop();
-                report.Dialog = dlg;
+                report.DialogType = dlg.GetType();
                 report.NativeOwnerCleared = cleared;
                 report.ShowInTaskbar = dlg.ShowInTaskbar;
                 dlg.Closed += (_, _) => done.TrySetResult();
@@ -165,16 +165,20 @@ public static class UiThread
         }
         catch (TimeoutException)
         {
-            // UI 執行緒真的卡住時這些也不會執行，不等它，免得整個測試跟著卡住
-            _ = Dispatcher.InvokeAsync(CloseAll);
             throw new TimeoutException($"對話框 {Timeout.TotalSeconds} 秒內沒有開啟或關閉，UI 可能卡死了"
                 + string.Concat(report.Errors.Select(e => Environment.NewLine + e)));
         }
-        await Dispatcher.InvokeAsync(() =>
+        finally
         {
-            owner?.Close();
-            _current = null;
-        });
+            // 不論成敗都關掉這次開的視窗，免得下一個測試抓錯；UI 執行緒真的卡住時不等它
+            var cleanup = Dispatcher.InvokeAsync(() =>
+            {
+                foreach (var w in Application.Current.Windows.OfType<Window>().Where(w => !before.Contains(w)).ToList())
+                    try { w.Close(); } catch (Exception) { }
+                _current = null;
+            });
+            try { await cleanup.Task.WaitAsync(TimeSpan.FromSeconds(3)); } catch (TimeoutException) { }
+        }
         return report;
     }
 }

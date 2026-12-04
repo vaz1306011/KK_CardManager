@@ -8,6 +8,10 @@
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="ApplyOrderButton" Content="套用順序" MinWidth="80" Margin="0,0,6,0" Click="ApplyOrder_Click" IsEnabled="False"
+                        ToolTip="把調整後的服裝順序寫入卡片" />
+                <Button x:Name="ResetOrderButton" Content="還原順序" MinWidth="80" Margin="0,0,18,0" Click="ResetOrder_Click" IsEnabled="False"
+                        ToolTip="放棄調整，回到卡片原本的順序" />
                 <ToggleButton x:Name="PreviewToggle" Content="遊戲預覽" MinWidth="80" Margin="0,0,6,0"
                               Checked="PreviewToggle_Checked" Unchecked="PreviewToggle_Unchecked"
                               ToolTip="打開時在背景開著 CharaStudio，切到沒畫過的卡就畫出每套服裝在遊戲裡的樣子（顏色、MaterialEditor 等外掛都會套用）；關掉開關或結束程式時才關閉 CharaStudio，關掉服裝視窗時繼續開著" />
@@ -19,7 +23,7 @@
         </DockPanel>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <ItemsControl x:Name="OutfitList">
+            <ItemsControl x:Name="OutfitList" Margin="0,0,14,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <DockPanel Margin="0,0,0,14">
@@ -32,7 +36,16 @@
                                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8" />
                                 </Grid>
                             </Border>
-                            <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" FontSize="14" FontWeight="Bold" Margin="0,0,0,6" />
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="▲" Width="28" Padding="0" Margin="0,0,4,0" Click="MoveUp_Click" ToolTip="往上移一個位置" />
+                                    <Button Content="▼" Width="28" Padding="0" Margin="0,0,4,0" Click="MoveDown_Click" ToolTip="往下移一個位置" />
+                                    <Button Content="交換…" MinWidth="56" Click="Swap_Click" ToolTip="和另一套服裝對調位置（連同飾品）" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding MovedFrom}" Visibility="{Binding MovedVisibility}" Margin="10,0,0,0"
+                                           VerticalAlignment="Center" Foreground="#E8A33D" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
                             <ItemsControl ItemsSource="{Binding Parts}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>

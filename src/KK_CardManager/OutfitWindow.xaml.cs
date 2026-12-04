@@ -1,7 +1,9 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -16,11 +18,47 @@ public sealed record OutfitData(IReadOnlyList<OutfitView> Outfits, string Output
 public sealed record OutfitPartView(string SlotName, string Name, BitmapSource? Image, string? Placeholder, bool IsMissing, string ToolTip);
 
 /// <summary>一套服裝的顯示資料；遊戲畫的預覽圖會在產生後補上。</summary>
-public sealed class OutfitView(int index, string title, IReadOnlyList<OutfitPartView> parts) : INotifyPropertyChanged
+public sealed class OutfitView(int index, string name, bool fixedName, IReadOnlyList<OutfitPartView> parts) : INotifyPropertyChanged
 {
+    /// <summary>卡片裡原本的服裝編號（調整順序後也不變）。</summary>
     public int Index { get; } = index;
-    public string Title { get; } = title;
+
+    /// <summary>原本位置的名稱，或 MoreOutfits 的服裝自己的名稱。</summary>
+    public string Name { get; } = name;
+
+    /// <summary>名稱屬於位置（校服、泳裝…）而不是服裝本身。</summary>
+    public bool FixedName { get; } = fixedName;
+
     public IReadOnlyList<OutfitPartView> Parts { get; } = parts;
+
+    private string _title = "";
+
+    /// <summary>目前位置和位置的名稱。</summary>
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            _title = value;
+            OnPropertyChanged(nameof(Title));
+        }
+    }
+
+    private string? _movedFrom;
+
+    /// <summary>調整順序後從哪個位置搬來的；沒動時是 null。</summary>
+    public string? MovedFrom
+    {
+        get => _movedFrom;
+        set
+        {
+            _movedFrom = value;
+            OnPropertyChanged(nameof(MovedFrom));
+            OnPropertyChanged(nameof(MovedVisibility));
+        }
+    }
+
+    public Visibility MovedVisibility => _movedFrom == null ? Visibility.Collapsed : Visibility.Visible;
 
     private BitmapSource? _render;
 
@@ -68,15 +106,18 @@ public sealed class OutfitView(int index, string title, IReadOnlyList<OutfitPart
 /// 列出角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；視窗跟著主視窗選取的卡片切換。
 /// 打開「遊戲預覽」時在背景開著 CharaStudio，切到還沒畫過的卡就請它畫出每套服裝實際的樣子；
 /// 關掉開關或結束 KK_CardManager 時才關閉 CharaStudio；關掉這個視窗時繼續開著，下次打開直接沿用。
+/// 服裝放錯位置時可以調整順序（例如校服和泳裝對調），整套服裝連同飾品一起搬，按「套用順序」才寫入卡片。
 /// </summary>
 public partial class OutfitWindow : Window
 {
     private readonly string _gameRoot;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private string? _cardName;
     private string? _cardPath;
     private string? _outDir;
-    private IReadOnlyList<OutfitView> _outfits = [];
+    private ObservableCollection<OutfitView> _outfits = [];
     private int _loadVersion;
+    private bool _writingOrder;
     private DateTime _previewStarted;
     private bool _updatingToggle;
 
@@ -86,6 +127,12 @@ public partial class OutfitWindow : Window
         DialogWindow.HideMinMaxButtons(this);
         _gameRoot = gameRoot;
         _timer.Tick += (_, _) => UpdateRender();
+        Closing += async (_, e) =>
+        {
+            if (!HasPendingOrder) return;
+            e.Cancel = true;
+            if (await ConfirmCloseAsync()) Close();
+        };
         // 關掉這個視窗時背景的 CharaStudio 繼續開著，下次打開不用再等它載入；
         // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉
         Closed += (_, _) => _timer.Stop();
@@ -101,14 +148,23 @@ public partial class OutfitWindow : Window
         var outfits = CardOutfits.Read(cardPath);
         var outDir = OutfitRenders.OutputDir(cardPath);
         using var catalog = new ClothesCatalog(gameRoot);
-        return new OutfitData(outfits.Select(o => new OutfitView(o.Index, $"{o.Index + 1}. {o.Name}", PartViews(o, catalog))).ToList(), outDir);
+        return new OutfitData(outfits.Select(o => new OutfitView(o.Index, o.Name, o.FixedName, PartViews(o, catalog))).ToList(), outDir);
     }
+
+    /// <summary>把新的服裝順序寫入卡片（卡片路徑、order[新位置] = 原本的服裝編號），由主視窗處理卡片清單的更新；失敗時丟出例外。</summary>
+    public Action<string, IReadOnlyList<int>>? ApplyOrder { get; set; }
 
     /// <summary>切換到另一張卡；快速連續切換時只顯示最後一張。</summary>
     public async Task ShowCard(string cardName, string cardPath)
     {
         if (cardPath == _cardPath) return;
+        if (!_writingOrder && CurrentPending() is { } pending)
+        {
+            ResetOrder();
+            _ = AskPending(pending);
+        }
         int version = ++_loadVersion;
+        _cardName = cardName;
         _cardPath = cardPath;
         Title = $"檢視服裝 - {cardName}";
         SummaryText.Text = "讀取服裝中…";
@@ -124,17 +180,20 @@ public partial class OutfitWindow : Window
             _outDir = null;
             _outfits = [];
             OutfitList.ItemsSource = null;
+            UpdateOrder();
             SummaryText.Text = "讀取服裝失敗：" + ex.Message;
             return;
         }
         if (version != _loadVersion) return;
 
         _outDir = data.OutputDir;
-        _outfits = data.Outfits;
+        _outfits = new ObservableCollection<OutfitView>(data.Outfits);
         int missing = _outfits.Sum(o => o.Parts.Count(p => p.IsMissing));
         SummaryText.Text = $"共 {_outfits.Count} 套服裝" + (missing > 0 ? $"，有 {missing} 件衣服找不到（缺少模組或是這個遊戲沒有的衣服）。" : "。") +
-                           "小圖是遊戲選單裡的圖示，顏色和花紋是衣服原本的樣子；打開「遊戲預覽」可以看到卡片實際的樣子。";
+                           "小圖是遊戲選單裡的圖示，顏色和花紋是衣服原本的樣子；打開「遊戲預覽」可以看到卡片實際的樣子。" +
+                           "服裝放錯位置時，用每套右邊的按鈕調整順序，再按「套用順序」寫入卡片。";
         OutfitList.ItemsSource = _outfits;
+        UpdateOrder();
 
         // 以前畫過就直接顯示；開著預覽時沒畫過的交給背景遊戲
         if (OutfitRenders.IsDone(_outDir)) ShowRenders(OutfitRenders.LoadImages(_outDir), done: true);
@@ -290,6 +349,215 @@ public partial class OutfitWindow : Window
         var title = Title.StartsWith("檢視服裝 - ") ? Title["檢視服裝 - ".Length..] : Title;
         new ImageViewerWindow(title, images, Math.Max(index, 0)).Floating(this).Show();
         e.Handled = true;
+    }
+
+    #endregion
+
+    #region 調整順序
+
+    /// <summary>目前顯示的順序。</summary>
+    internal IReadOnlyList<OutfitView> Outfits => _outfits;
+
+    /// <summary>順序有沒有改過。</summary>
+    internal bool IsReordered => _outfits.Select((o, i) => o.Index != i).Any(x => x);
+
+    /// <summary>位置的名稱：KK 的校服、泳裝等是位置的名稱；MoreOutfits 多出來的服裝名稱跟著服裝走。</summary>
+    private string SlotName(int position, OutfitView content)
+    {
+        var original = _outfits.FirstOrDefault(o => o.Index == position);
+        return original is { FixedName: true } ? original.Name : content.Name;
+    }
+
+    /// <summary>更新每套的標題、搬動說明和按鈕。</summary>
+    private void UpdateOrder()
+    {
+        for (int i = 0; i < _outfits.Count; i++)
+        {
+            var o = _outfits[i];
+            o.Title = $"{i + 1}. {SlotName(i, o)}";
+            o.MovedFrom = o.Index == i ? null : $"原本在第 {o.Index + 1} 套「{o.Name}」";
+        }
+        bool changed = IsReordered;
+        ApplyOrderButton.IsEnabled = changed;
+        ResetOrderButton.IsEnabled = changed;
+    }
+
+    private void Move(OutfitView view, int to)
+    {
+        int from = _outfits.IndexOf(view);
+        if (from < 0 || to < 0 || to >= _outfits.Count || from == to) return;
+        _outfits.Move(from, to);
+        UpdateOrder();
+    }
+
+    internal void Swap(OutfitView view, int to)
+    {
+        int from = _outfits.IndexOf(view);
+        if (from < 0 || to < 0 || to >= _outfits.Count || from == to) return;
+        var other = _outfits[to];
+        _outfits[to] = view;
+        _outfits[from] = other;
+        UpdateOrder();
+    }
+
+    private void MoveUp_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: OutfitView view }) Move(view, _outfits.IndexOf(view) - 1);
+    }
+
+    private void MoveDown_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: OutfitView view }) Move(view, _outfits.IndexOf(view) + 1);
+    }
+
+    /// <summary>「交換」按鈕：列出其他位置，選一個就和那套對調。</summary>
+    private void Swap_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: OutfitView view } button) return;
+        var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        for (int i = 0; i < _outfits.Count; i++)
+        {
+            if (_outfits[i] == view) continue;
+            int target = i;
+            var item = new MenuItem { Header = new TextBlock { Text = $"和 {_outfits[i].Title} 交換" } }; // 字串的話「_」會變成快速鍵
+            item.Click += (_, _) => Swap(view, target);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void ResetOrder_Click(object sender, RoutedEventArgs e) => ResetOrder();
+
+    private void ResetOrder()
+    {
+        _outfits = new ObservableCollection<OutfitView>(_outfits.OrderBy(o => o.Index));
+        OutfitList.ItemsSource = _outfits;
+        UpdateOrder();
+    }
+
+    /// <summary>還沒套用的服裝順序：哪張卡、新順序（order[新位置] = 原本的服裝編號），以及給使用者看的說明。</summary>
+    private sealed record PendingOrder(string CardName, string CardPath, string? OutDir, IReadOnlyList<int> Order, string Summary);
+
+    /// <summary>目前調整過但還沒寫入的順序；沒改過時是 null。</summary>
+    private PendingOrder? CurrentPending() =>
+        IsReordered && _cardPath != null && _cardName != null
+            ? new PendingOrder(_cardName, _cardPath, _outDir, _outfits.Select(o => o.Index).ToList(), OrderSummary())
+            : null;
+
+    /// <summary>服裝順序改過但還沒寫入卡片（關閉前要先問）。</summary>
+    public bool HasPendingOrder => !_closeConfirmed && CurrentPending() != null;
+
+    private async void ApplyOrder_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentPending() is not { } pending || ApplyMessage(pending, "要把新的服裝順序寫入卡片嗎？") is not var (msg, warn)) return;
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.OKCancel, warn ? MessageBoxImage.Warning : MessageBoxImage.Question)
+            != MessageBoxResult.OK) return;
+        // 確認視窗開著時還能操作，以確認時看到的內容為準
+        await WriteAndReload(pending);
+    }
+
+    /// <summary>確認寫入的訊息；卡片讀不到時顯示錯誤並傳回 null。warn 表示有不認得的外掛。</summary>
+    private (string Message, bool Warn)? ApplyMessage(PendingOrder pending, string question)
+    {
+        string[] unknown;
+        try
+        {
+            unknown = OutfitReorder.UnknownPlugins(File.ReadAllBytes(pending.CardPath)).ToArray();
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "無法讀取卡片：" + ex.Message, Title, MessageBoxImage.Warning);
+            return null;
+        }
+        var msg = question + "\n\n" + pending.Summary +
+                  "\n\n會直接改寫卡片檔案（作者、作品等所有位置的連結一起更新）。每套服裝連同飾品、妝容，以及 MoreAccessories、" +
+                  "MaterialEditor、KCOX、ABMX 等外掛依服裝存的設定都會一起搬；寫入前會先確認換回原本的順序會得到和現在完全相同的檔案。";
+        if (unknown.Length > 0)
+            msg += "\n\n⚠ 下列外掛的資料不認得，不會跟著搬，換完之後它們的效果可能會套到別套服裝上：\n" + string.Join("\n", unknown);
+        return (msg, unknown.Length > 0);
+    }
+
+    /// <summary>例如「1. 校服（校內） ← 原本第 4 套「泳裝」」，只列有動到的位置。</summary>
+    private string OrderSummary() => string.Join("\n", _outfits
+        .Select((o, i) => (o, i)).Where(x => x.o.Index != x.i)
+        .Select(x => $"{x.i + 1}. {SlotName(x.i, x.o)} ← 原本第 {x.o.Index + 1} 套「{x.o.Name}」"));
+
+    /// <summary>把順序寫入卡片；失敗時顯示錯誤並傳回 false。</summary>
+    private bool Write(PendingOrder pending)
+    {
+        if (ApplyOrder == null) return false;
+        // 主視窗更新清單時可能觸發選取變更而再切換卡片，寫入中不要再問一次（否則同一個順序會套用兩次）
+        _writingOrder = true;
+        try
+        {
+            ApplyOrder(pending.CardPath, pending.Order);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, $"「{pending.CardName}」的服裝順序寫入失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            return false;
+        }
+        finally
+        {
+            _writingOrder = false;
+        }
+        // 畫好的預覽圖照新順序搬過去，不用重畫
+        if (pending.OutDir != null)
+        {
+            try
+            {
+                OutfitRenders.CopyReordered(pending.OutDir, OutfitRenders.OutputDir(pending.CardPath), pending.Order);
+            }
+            catch (Exception)
+            {
+                // 沒有就之後再畫
+            }
+        }
+        return true;
+    }
+
+    /// <summary>寫入後，視窗還在顯示那張卡就重新讀取（清掉暫時的順序）。</summary>
+    private async Task WriteAndReload(PendingOrder pending)
+    {
+        if (!Write(pending) || _cardPath != pending.CardPath) return;
+        ResetOrder();
+        _cardPath = null;
+        await ShowCard(pending.CardName, pending.CardPath);
+    }
+
+    /// <summary>
+    /// 切換到別張卡時，上一張改過但還沒套用的順序：視窗先換過去，再問要不要寫入（確認視窗開著時主視窗還能繼續操作）。
+    /// </summary>
+    private async Task AskPending(PendingOrder pending)
+    {
+        if (ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is not var (msg, warn)) return;
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNo, warn ? MessageBoxImage.Warning : MessageBoxImage.Question)
+            == MessageBoxResult.Yes)
+            await WriteAndReload(pending);
+    }
+
+    private Task<bool>? _confirmingClose;
+    private bool _closeConfirmed;
+
+    /// <summary>
+    /// 關閉視窗（或主程式）前確認還沒套用的順序：寫入、不寫入，或取消（傳回 false，留在視窗）。
+    /// 同時被要求好幾次時只問一次；確認過之後不再問。
+    /// </summary>
+    public Task<bool> ConfirmCloseAsync() =>
+        _confirmingClose is { IsCompleted: false } asking ? asking : _confirmingClose = ConfirmClose();
+
+    private async Task<bool> ConfirmClose()
+    {
+        if (HasPendingOrder && CurrentPending() is { } pending
+            && ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is var (msg, warn))
+        {
+            var r = await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNoCancel,
+                warn ? MessageBoxImage.Warning : MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) return false;
+            if (r == MessageBoxResult.Yes && !Write(CurrentPending() ?? pending)) return false;
+        }
+        _closeConfirmed = true;
+        return true;
     }
 
     #endregion

@@ -66,6 +66,29 @@ public static class OutfitRenders
         return result;
     }
 
+    /// <summary>
+    /// 卡片重排服裝後，把原本畫好的圖照新順序複製到新卡片的資料夾，不用重畫。
+    /// order[新位置] = 原本的服裝編號。
+    /// </summary>
+    public static void CopyReordered(string oldDir, string newDir, IReadOnlyList<int> order)
+    {
+        if (!IsDone(oldDir) || Error(oldDir) != null || IsDone(newDir)) return;
+        try
+        {
+            Directory.CreateDirectory(newDir);
+            for (int i = 0; i < order.Count; i++)
+            {
+                var src = Path.Combine(oldDir, $"{order[i]}.png");
+                if (File.Exists(src)) File.Copy(src, Path.Combine(newDir, $"{i}.png"), true);
+            }
+            File.Copy(Path.Combine(oldDir, "done.txt"), Path.Combine(newDir, "done.txt"), true);
+        }
+        catch (Exception)
+        {
+            // 複製不了就之後再畫
+        }
+    }
+
     public static bool IsDone(string outDir) => File.Exists(Path.Combine(outDir, "done.txt"));
 
     public static string? Error(string outDir)

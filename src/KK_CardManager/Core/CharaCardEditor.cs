@@ -71,6 +71,43 @@ public static class CharaCardEditor
         return (l.Marker, blocks);
     }
 
+    /// <summary>
+    /// 換掉某些區塊的內容，其他區塊原封不動；依原本的順序重新排列各區塊並更新區塊表的位置、大小和資料總長度。
+    /// 資料總長度之後如果還有其他資料，照樣接在最後面。
+    /// </summary>
+    internal static byte[] ReplaceBlocks(byte[] original, IReadOnlyDictionary<string, byte[]> replacements)
+    {
+        var l = Parse(original);
+        foreach (var name in replacements.Keys)
+            if (l.Blocks.All(b => b.Name != name)) throw Bad($"找不到 {name} 區塊");
+
+        var ordered = l.Blocks.OrderBy(b => b.Pos).ToList();
+        var headerEdits = new List<(Span, byte[])>();
+        using var data = new MemoryStream();
+        foreach (var b in ordered)
+        {
+            var bytes = replacements.TryGetValue(b.Name, out var r) ? r : original.AsSpan(l.DataStart + (int)b.Pos, (int)b.Size).ToArray();
+            if (data.Position != b.Pos) headerEdits.Add((b.PosSpan, PackLong(data.Position)));
+            if (bytes.Length != b.Size) headerEdits.Add((b.SizeSpan, PackLong(bytes.Length)));
+            data.Write(bytes);
+        }
+        var header = Splice(original.AsSpan(l.HeaderStart, l.HeaderLen).ToArray(), headerEdits);
+
+        using var ms = new MemoryStream(original.Length + 1024);
+        ms.Write(original, 0, l.HeaderLenPos);
+        ms.Write(BitConverter.GetBytes(header.Length));
+        ms.Write(header);
+        ms.Write(BitConverter.GetBytes(data.Length));
+        data.Position = 0;
+        data.CopyTo(ms);
+        long tail = l.DataStart + l.TotalLen;
+        if (tail < original.Length) ms.Write(original, (int)tail, original.Length - (int)tail);
+        return ms.ToArray();
+    }
+
+    /// <summary>直接覆寫卡片檔案（保留硬連結）；失敗時寫回原內容。</summary>
+    internal static void OverwriteFile(string path, byte[] original, byte[] result) => Overwrite(path, original, result);
+
     public static (string Last, string First) Read(string path)
     {
         var l = Parse(File.ReadAllBytes(path));

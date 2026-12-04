@@ -89,6 +89,18 @@ public sealed class Card : INotifyPropertyChanged
         _ => $"{GameName}({FileName})",
     };
 
+    /// <summary>視窗標題用的名稱「角色名(檔名)」，不受 <see cref="NameMode"/> 影響；沒有角色名的卡只顯示檔名。</summary>
+    public string TitleName => GameName == null ? FileName : $"{GameName}({FileName})";
+
+    /// <summary>修改 / 查看卡片的視窗標題：「動作 - 角色名(檔名)」，多張時加上「等 N 張」。</summary>
+    public static string WindowTitle(string action, IReadOnlyList<Card> cards) =>
+        cards.Count switch
+        {
+            0 => action,
+            1 => $"{action} - {cards[0].TitleName}",
+            _ => $"{action} - {cards[0].TitleName} 等 {cards.Count} 張",
+        };
+
     /// <summary>切換 <see cref="NameMode"/> 後通知畫面更新。</summary>
     public void NotifyDisplayName() => OnPropertyChanged(nameof(DisplayName));
 

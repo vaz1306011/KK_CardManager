@@ -275,6 +275,36 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void 視窗標題顯示角色名和檔名()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var other = lib.Import(_tmp.Write(@"download\b.png", FakeCard.Chara("佐藤", "花子"))).Card;
+        // 和清單的名稱顯示方式無關
+        var mode = Card.NameMode;
+        Card.NameMode = NameMode.FileName;
+        try
+        {
+            Assert.Equal("春野 櫻(KK_014000.png)", card.TitleName);
+            Assert.Equal("改名 - 春野 櫻(KK_014000.png)", Card.WindowTitle("改名", [card]));
+            Assert.Equal("刪除 - 春野 櫻(KK_014000.png) 等 2 張", Card.WindowTitle("刪除", [card, other]));
+            Assert.Equal("刪除", Card.WindowTitle("刪除", []));
+        }
+        finally
+        {
+            Card.NameMode = mode;
+        }
+    }
+
+    [Fact]
+    public void 沒有角色名的卡標題只顯示檔名()
+    {
+        var section = new Settings().Section("scene");
+        _tmp.Write(Path.Combine(TestLibrary.UserData(_tmp), section.Path, "場景.png"), FakeCard.Scene());
+        var card = Assert.Single(TestLibrary.Load(_tmp, section).Cards);
+        Assert.Equal("模組檢查 - 場景.png", Card.WindowTitle("模組檢查", [card]));
+    }
+
+    [Fact]
     public void 場景區塊類別在根目錄時其他資料夾不算項目()
     {
         var section = new Settings().Section("scene");

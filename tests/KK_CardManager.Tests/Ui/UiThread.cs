@@ -28,7 +28,7 @@ public sealed class DialogReport
 }
 
 /// <summary>
-/// 所有 UI 測試共用的 STA 執行緒和 WPF Application（一個程序只能有一個 Application）。
+/// 所有 UI 測試共用的 STA 執行緒和 WPF Application（一個程序只能有一個 Application），視窗開在看不到的桌面上。
 /// 對話框用 <see cref="OpenDialog"/> 開啟：等它載入、檢查狀態後由測試操作或直接關閉，
 /// 超過時間沒有結束就當作卡死，測試失敗而不是整個測試卡住。
 /// </summary>
@@ -41,6 +41,38 @@ public static class UiThread
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowEnabled(IntPtr hWnd);
+
+    private const uint DESKTOP_ALL_ACCESS = 0x01FF;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateDesktop(string lpszDesktop, IntPtr lpszDevice, IntPtr pDevmode, uint dwFlags,
+        uint dwDesiredAccess, IntPtr lpsa);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetThreadDesktop(IntPtr hDesktop);
+
+    [DllImport("ole32.dll")]
+    private static extern int OleInitialize(IntPtr pvReserved);
+
+    [DllImport("ole32.dll")]
+    private static extern void CoUninitialize();
+
+    /// <summary>
+    /// 讓目前的執行緒在另一個看不到的桌面上開視窗：視窗照常建立、顯示、操作，但不會出現在使用者的畫面上，
+    /// 跑測試時不會一直閃視窗（開在螢幕外面會被 Windows 拉回最近的螢幕）。
+    /// 執行緒有任何視窗後就不能換桌面，而 STA 初始化 COM 時會建立隱藏視窗，
+    /// 所以先解除執行緒啟動時的 COM 初始化（隱藏視窗跟著消失），切換桌面後再重新初始化成 STA（WPF 需要）。
+    /// </summary>
+    private static void UseHiddenDesktop()
+    {
+        CoUninitialize();
+        var desktop = CreateDesktop("KK_CardManager_Tests", IntPtr.Zero, IntPtr.Zero, 0, DESKTOP_ALL_ACCESS, IntPtr.Zero);
+        if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop))
+            throw new InvalidOperationException($"無法切換到測試用的桌面（錯誤碼 {Marshal.GetLastWin32Error()}）");
+        int hr = OleInitialize(IntPtr.Zero);
+        if (hr < 0 || Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+            throw new InvalidOperationException($"無法把測試執行緒初始化成 STA（0x{hr:X8}）");
+    }
 
     private static readonly Lazy<Dispatcher> Instance = new(Start);
     private static DialogReport? _current;
@@ -55,6 +87,7 @@ public static class UiThread
         var ready = new TaskCompletionSource<Dispatcher>();
         var thread = new Thread(() =>
         {
+            UseHiddenDesktop();
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.DispatcherUnhandledException += (_, e) =>
             {

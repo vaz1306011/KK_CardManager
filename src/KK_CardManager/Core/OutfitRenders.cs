@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using System.Windows.Media.Imaging;
 
 namespace KK_CardManager.Core;
@@ -125,16 +127,81 @@ public static class OutfitRenders
         File.Delete(Path.Combine(QueueDir, "quit"));
         // 先寫一份 loading 狀態，避免啟動期間被當成沒在執行而重複啟動
         File.WriteAllText(Path.Combine(QueueDir, "status.txt"), "loading\n" + DateTime.UtcNow.Ticks);
-        var psi = new ProcessStartInfo(exe) { WorkingDirectory = gameRoot, UseShellExecute = false };
-        psi.ArgumentList.Add("--kkcm-render");
-        psi.ArgumentList.Add(QueueDir);
-        Process.Start(psi);
+        // 在另一個看不到的桌面上執行，遊戲視窗從頭到尾都不會出現在使用者的桌面和工作列
+        _desktop = _desktop != IntPtr.Zero ? _desktop : CreateDesktop(DesktopName, IntPtr.Zero, IntPtr.Zero, 0, GenericAll, IntPtr.Zero);
+        if (_desktop == IntPtr.Zero) throw new InvalidOperationException("無法建立背景桌面：" + Marshal.GetLastPInvokeErrorMessage());
+        var si = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>(), lpDesktop = @"WinSta0\" + DesktopName };
+        var cmd = new StringBuilder($"\"{exe}\" --kkcm-render \"{QueueDir}\"");
+        if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, gameRoot, ref si, out var pi))
+            throw new InvalidOperationException("無法啟動 CharaStudio：" + Marshal.GetLastPInvokeErrorMessage());
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
     }
 
-    /// <summary>請外掛畫這張卡；先清掉舊的結果。</summary>
+    private const string DesktopName = "KK_CardManager_Render";
+    private const uint GenericAll = 0x10000000;
+
+    /// <summary>背景桌面；程式結束前一直留著（裡面沒有程式時不佔資源）。</summary>
+    private static IntPtr _desktop;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int cb;
+        public string? lpReserved;
+        public string? lpDesktop;
+        public string? lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation
+    {
+        public IntPtr hProcess, hThread;
+        public int dwProcessId, dwThreadId;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr devMode, uint flags, uint access, IntPtr attributes);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcess(string application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes,
+        bool inheritHandles, uint flags, IntPtr environment, string currentDirectory, ref StartupInfo startupInfo, out ProcessInformation processInfo);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>這張卡是否已經排給外掛、還沒畫完。</summary>
+    public static bool IsPending(string outDir)
+    {
+        try
+        {
+            return Directory.Exists(QueueDir) && Directory.EnumerateFiles(QueueDir, "*.job")
+                .Any(f => File.ReadAllText(f).Contains("\t" + outDir + "\n", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>請外掛畫這張卡；先清掉舊的結果，其他還沒開始的工作也取消（只畫目前在看的卡）。</summary>
     public static void Enqueue(string cardPath, string outDir)
     {
         Directory.CreateDirectory(QueueDir);
+        foreach (var job in Directory.GetFiles(QueueDir, "*.job"))
+        {
+            try
+            {
+                File.Delete(job);
+            }
+            catch (Exception)
+            {
+                // 外掛剛好在讀，就讓它畫完
+            }
+        }
         if (Directory.Exists(outDir))
             foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
         var temp = Path.Combine(QueueDir, Guid.NewGuid().ToString("N") + ".tmp");

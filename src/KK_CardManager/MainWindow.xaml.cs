@@ -805,6 +805,7 @@ public partial class MainWindow : Window
     {
         UpdatePickerValues();
         UpdateStatus();
+        SyncOutfitWindow();
     }
 
     /// <summary>
@@ -1550,30 +1551,30 @@ public partial class MainWindow : Window
 
     private void CardOpenUrl_Click(object sender, RoutedEventArgs e) => OpenUrl(SelectedCards.FirstOrDefault()?.Url);
 
-    private bool _loadingOutfits;
+    private OutfitWindow? _outfitWindow;
 
-    /// <summary>右鍵「檢視服裝…」：列出選取角色卡每套服裝用到的衣服和縮圖。</summary>
+    /// <summary>右鍵「檢視服裝…」：開啟服裝視窗，列出選取角色卡每套服裝用到的衣服；視窗開著時跟著選取切換。</summary>
     private async void ViewOutfits_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedCards is not [{ Paths.Count: > 0 } card] || _loadingOutfits) return;
-        _loadingOutfits = true;
-        var (path, gameRoot) = (card.Paths[0], _settings.GameRoot);
-        StatusText.Text = "讀取服裝中…";
-        try
+        if (SelectedCards is not [{ Paths.Count: > 0 } card]) return;
+        if (_outfitWindow == null)
         {
-            var data = await Task.Run(() => OutfitWindow.Load(path, gameRoot));
-            UpdateStatus();
-            new OutfitWindow(card.DisplayName, path, gameRoot, data) { Owner = this }.Show();
+            _outfitWindow = new OutfitWindow(_settings.GameRoot) { Owner = this };
+            _outfitWindow.Closed += (_, _) => _outfitWindow = null;
+            _outfitWindow.Show();
         }
-        catch (Exception ex)
+        else
         {
-            UpdateStatus();
-            Dialog.Show(this, "讀取服裝失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            _outfitWindow.Activate();
         }
-        finally
-        {
-            _loadingOutfits = false;
-        }
+        await _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
+    }
+
+    /// <summary>服裝視窗開著時，選到單一張角色卡就切換過去。</summary>
+    private void SyncOutfitWindow()
+    {
+        if (_outfitWindow != null && SelectedCards is [{ Paths.Count: > 0, GameName: not null } card])
+            _ = _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
     }
 
     private bool _checkingMods;

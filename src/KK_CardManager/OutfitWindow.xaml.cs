@@ -65,51 +65,32 @@ public sealed class OutfitView(int index, string title, IReadOnlyList<OutfitPart
 }
 
 /// <summary>
-/// 列出角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；
-/// 也可以用遊戲本身（CharaStudio）畫出每套服裝實際的樣子。
+/// 列出角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；視窗跟著主視窗選取的卡片切換。
+/// 打開「遊戲預覽」時在背景開著 CharaStudio，切到還沒畫過的卡就請它畫出每套服裝實際的樣子；
+/// 關掉開關或關掉視窗時一併關閉 CharaStudio。
 /// </summary>
 public partial class OutfitWindow : Window
 {
-    private readonly string _cardPath;
     private readonly string _gameRoot;
-    private readonly string _outDir;
-    private readonly IReadOnlyList<OutfitView> _outfits;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private DateTime _renderStarted;
+    private string? _cardPath;
+    private string? _outDir;
+    private IReadOnlyList<OutfitView> _outfits = [];
+    private int _loadVersion;
+    private DateTime _previewStarted;
+    private bool _updatingToggle;
 
-    public OutfitWindow(string cardName, string cardPath, string gameRoot, OutfitData data)
+    public OutfitWindow(string gameRoot)
     {
         InitializeComponent();
         DialogWindow.HideMinMaxButtons(this);
-        Title = $"檢視服裝 - {cardName}";
-        _cardPath = cardPath;
         _gameRoot = gameRoot;
-        _outDir = data.OutputDir;
-        _outfits = data.Outfits;
-        int missing = _outfits.Sum(o => o.Parts.Count(p => p.IsMissing));
-        SummaryText.Text = $"共 {_outfits.Count} 套服裝" + (missing > 0 ? $"，有 {missing} 件衣服找不到（缺少模組或是這個遊戲沒有的衣服）。" : "。") +
-                           "小圖是遊戲選單裡的圖示，顏色和花紋是衣服原本的樣子；按「用遊戲產生預覽」可以看到卡片實際的樣子。";
-        OutfitList.ItemsSource = _outfits;
         _timer.Tick += (_, _) => UpdateRender();
-        Closed += (_, _) => _timer.Stop();
-
-        // 以前產生過就直接顯示
-        if (Directory.Exists(_outDir))
+        Closed += (_, _) =>
         {
-            ShowRenders(OutfitRenders.LoadImages(_outDir), done: OutfitRenders.IsDone(_outDir));
-            if (OutfitRenders.IsDone(_outDir))
-            {
-                RenderButton.Content = "重新產生預覽";
-                RenderStatusText.Text = "預覽是之前用遊戲產生的";
-            }
-            else if (OutfitRenders.Status() != null)
-            {
-                // 上次還沒畫完，遊戲還開著的話繼續等
-                _renderStarted = DateTime.UtcNow;
-                RenderButton.IsEnabled = false;
-                _timer.Start();
-            }
-        }
+            _timer.Stop();
+            if (PreviewToggle.IsChecked == true) OutfitRenders.Quit();
+        };
     }
 
     /// <summary>讀卡片的服裝並找出每件衣服的名稱和縮圖（在背景執行緒呼叫）。</summary>
@@ -121,81 +102,157 @@ public partial class OutfitWindow : Window
         return new OutfitData(outfits.Select(o => new OutfitView(o.Index, $"{o.Index + 1}. {o.Name}", PartViews(o, catalog))).ToList(), outDir);
     }
 
-    #region 遊戲產生的預覽
-
-    private void Render_Click(object sender, RoutedEventArgs e)
+    /// <summary>切換到另一張卡；快速連續切換時只顯示最後一張。</summary>
+    public async Task ShowCard(string cardName, string cardPath)
     {
+        if (cardPath == _cardPath) return;
+        int version = ++_loadVersion;
+        _cardPath = cardPath;
+        Title = $"檢視服裝 - {cardName}";
+        SummaryText.Text = "讀取服裝中…";
+        OutfitData data;
+        try
+        {
+            var gameRoot = _gameRoot;
+            data = await Task.Run(() => Load(cardPath, gameRoot));
+        }
+        catch (Exception ex)
+        {
+            if (version != _loadVersion) return;
+            _outDir = null;
+            _outfits = [];
+            OutfitList.ItemsSource = null;
+            SummaryText.Text = "讀取服裝失敗：" + ex.Message;
+            return;
+        }
+        if (version != _loadVersion) return;
+
+        _outDir = data.OutputDir;
+        _outfits = data.Outfits;
+        int missing = _outfits.Sum(o => o.Parts.Count(p => p.IsMissing));
+        SummaryText.Text = $"共 {_outfits.Count} 套服裝" + (missing > 0 ? $"，有 {missing} 件衣服找不到（缺少模組或是這個遊戲沒有的衣服）。" : "。") +
+                           "小圖是遊戲選單裡的圖示，顏色和花紋是衣服原本的樣子；打開「遊戲預覽」可以看到卡片實際的樣子。";
+        OutfitList.ItemsSource = _outfits;
+
+        // 以前畫過就直接顯示；開著預覽時沒畫過的交給背景遊戲
+        if (OutfitRenders.IsDone(_outDir)) ShowRenders(OutfitRenders.LoadImages(_outDir), done: true);
+        else if (PreviewToggle.IsChecked == true) Enqueue(force: false);
+        UpdateRender();
+    }
+
+    #region 遊戲預覽
+
+    private void PreviewToggle_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_updatingToggle) return;
         try
         {
             if (!OutfitRenders.IsPluginInstalled(_gameRoot))
             {
                 bool update = File.Exists(OutfitRenders.PluginPath(_gameRoot));
                 if (!update && Dialog.Show(this,
-                        $"產生預覽要把 {OutfitRenders.PluginFileName} 安裝到遊戲的 BepInEx\\plugins 資料夾。\n" +
+                        $"遊戲預覽要把 {OutfitRenders.PluginFileName} 安裝到遊戲的 BepInEx\\plugins 資料夾。\n" +
                         "這個外掛只有在 KK_CardManager 啟動 CharaStudio 時才會動作，平常開遊戲或 Studio 不受影響。\n\n要安裝嗎？",
                         Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
-                    return;
-                OutfitRenders.InstallPlugin(_gameRoot);
-                if (update && OutfitRenders.Status() != null)
                 {
-                    // 正在執行的遊戲還是舊版外掛，要重開才會換新
-                    OutfitRenders.Quit();
-                    Dialog.Show(this, "已更新預覽外掛，正在關閉執行中的 CharaStudio，等它關閉後再按一次。", Title);
+                    SetToggle(false);
                     return;
                 }
+                // 執行中的遊戲還是舊版外掛，先關掉再用新版重開
+                if (update) OutfitRenders.Quit();
+                OutfitRenders.InstallPlugin(_gameRoot);
             }
-
             if (OutfitRenders.Status() == null) OutfitRenders.StartStudio(_gameRoot);
+        }
+        catch (Exception ex)
+        {
+            SetToggle(false);
+            Dialog.Show(this, "無法開啟遊戲預覽：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _previewStarted = DateTime.UtcNow;
+        if (_outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
+        _timer.Start();
+        UpdateRender();
+    }
+
+    private void PreviewToggle_Unchecked(object sender, RoutedEventArgs e)
+    {
+        if (_updatingToggle) return;
+        _timer.Stop();
+        OutfitRenders.Quit();
+        UpdateRender();
+    }
+
+    private void SetToggle(bool on)
+    {
+        _updatingToggle = true;
+        PreviewToggle.IsChecked = on;
+        _updatingToggle = false;
+    }
+
+    private void Rerender_Click(object sender, RoutedEventArgs e)
+    {
+        if (_outDir == null || PreviewToggle.IsChecked != true) return;
+        Enqueue(force: true);
+        UpdateRender();
+    }
+
+    /// <summary>請背景遊戲畫目前這張卡（取代還沒開始的其他工作）。</summary>
+    private void Enqueue(bool force)
+    {
+        if (_cardPath == null || _outDir == null) return;
+        if (!force && OutfitRenders.IsPending(_outDir)) return;
+        try
+        {
             OutfitRenders.Enqueue(_cardPath, _outDir);
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "無法產生預覽：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            RenderStatusText.Text = "無法產生預覽：" + ex.Message;
             return;
         }
-
-        foreach (var o in _outfits)
-        {
-            o.Render = null;
-            o.RenderPlaceholder = "等待中…";
-            o.RenderVisibility = Visibility.Visible;
-        }
-        RenderButton.IsEnabled = false;
-        _renderStarted = DateTime.UtcNow;
-        UpdateRender();
-        _timer.Start();
+        ShowRenders([], done: false);
     }
 
-    /// <summary>每秒看一下外掛的進度，把畫好的圖補上。</summary>
+    /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒一次）。</summary>
     private void UpdateRender()
     {
-        var images = OutfitRenders.LoadImages(_outDir);
+        bool on = PreviewToggle.IsChecked == true;
+        var status = on ? OutfitRenders.Status() : null;
+        if (on && status == null && DateTime.UtcNow - _previewStarted > TimeSpan.FromSeconds(10))
+        {
+            // 遊戲被關掉或當掉了
+            _timer.Stop();
+            SetToggle(false);
+            RenderStatusText.Text = "背景的 CharaStudio 已經關閉";
+            RerenderButton.IsEnabled = false;
+            return;
+        }
+        RerenderButton.IsEnabled = on && _outDir != null && status is "ready" or "busy";
+
+        if (_outDir == null)
+        {
+            RenderStatusText.Text = on ? StatusText(status) : "";
+            return;
+        }
         bool done = OutfitRenders.IsDone(_outDir);
         var error = OutfitRenders.Error(_outDir);
-        var status = OutfitRenders.Status();
-        ShowRenders(images, done || error != null);
+        // KKS 卡在 KK 的 Studio 裡會補成 7 套（多的是空的），只看卡片本身有的服裝
+        var images = OutfitRenders.LoadImages(_outDir).Where(kv => kv.Key < _outfits.Count).ToDictionary();
+        if (done || error != null || images.Count > 0 || on) ShowRenders(images, done || error != null);
+        else HideRenders();
 
-        if (done || error != null)
-        {
-            _timer.Stop();
-            RenderButton.IsEnabled = true;
-            RenderButton.Content = "重新產生預覽";
-            RenderStatusText.Text = error != null ? "產生預覽失敗：" + error
-                : images.Count < _outfits.Count ? $"預覽完成，有 {_outfits.Count - images.Count} 套畫不出來" : "預覽完成";
-            return;
-        }
-        if (status == null && DateTime.UtcNow - _renderStarted > TimeSpan.FromSeconds(10))
-        {
-            _timer.Stop();
-            RenderButton.IsEnabled = true;
-            RenderStatusText.Text = "CharaStudio 已經關閉，預覽沒有完成";
-            return;
-        }
-        var elapsed = (int)(DateTime.UtcNow - _renderStarted).TotalSeconds;
-        RenderStatusText.Text = status == "loading"
-            ? $"CharaStudio 啟動中…（{elapsed} 秒，第一次啟動要等模組載入完）"
+        RenderStatusText.Text = error != null ? "產生預覽失敗：" + error
+            : done ? (images.Count < _outfits.Count ? $"預覽完成，有 {_outfits.Count - images.Count} 套畫不出來" : "預覽是用遊戲產生的")
+            : !on ? ""
+            : status == "loading" ? StatusText(status)
             : $"產生預覽中… {images.Count} / {_outfits.Count}";
     }
+
+    private string StatusText(string? status) => status == "loading"
+        ? $"CharaStudio 在背景啟動中…（{(int)(DateTime.UtcNow - _previewStarted).TotalSeconds} 秒，要等模組載入完）"
+        : "背景遊戲已就緒";
 
     private void ShowRenders(Dictionary<int, BitmapSource> images, bool done)
     {
@@ -215,9 +272,14 @@ public partial class OutfitWindow : Window
         }
     }
 
+    private void HideRenders()
+    {
+        foreach (var o in _outfits) o.RenderVisibility = Visibility.Collapsed;
+    }
+
     private void Render_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount != 2 || sender is not FrameworkElement { DataContext: OutfitView view }) return;
+        if (e.ClickCount != 2 || _outDir == null || sender is not FrameworkElement { DataContext: OutfitView view }) return;
         var file = Path.Combine(_outDir, view.Index + ".png");
         if (!File.Exists(file)) return;
         try

@@ -8,8 +8,11 @@
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="RenderButton" Content="用遊戲產生預覽" MinWidth="80" Margin="0,0,6,0" Click="Render_Click"
-                        ToolTip="在背景啟動 CharaStudio，畫出每套服裝在遊戲裡的樣子（顏色、MaterialEditor 等外掛都會套用）" />
+                <ToggleButton x:Name="PreviewToggle" Content="遊戲預覽" MinWidth="80" Margin="0,0,6,0"
+                              Checked="PreviewToggle_Checked" Unchecked="PreviewToggle_Unchecked"
+                              ToolTip="打開時在背景開著 CharaStudio，切到沒畫過的卡就畫出每套服裝在遊戲裡的樣子（顏色、MaterialEditor 等外掛都會套用）；關掉時一併關閉 CharaStudio" />
+                <Button x:Name="RerenderButton" Content="重新產生" MinWidth="80" Margin="0,0,6,0" Click="Rerender_Click" IsEnabled="False"
+                        ToolTip="卡片沒變但遊戲裡的模組或外掛有更新時，重新畫這張卡" />
                 <Button Content="關閉" MinWidth="80" IsCancel="True" Click="Close_Click" />
             </StackPanel>
             <TextBlock x:Name="RenderStatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Opacity="0.8" />

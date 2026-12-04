@@ -118,6 +118,31 @@ public static class OutfitRenders
         return ms.ToArray();
     }
 
+    private static Timer? _heartbeat;
+
+    /// <summary>
+    /// 告訴背景的 CharaStudio「KK_CardManager 還在」：定期更新 heartbeat 檔，直到程式結束。
+    /// 外掛閒置時不會自己關閉，只有收到 quit 或 heartbeat 太久沒更新（程式意外結束）才關閉。
+    /// </summary>
+    public static void KeepAlive()
+    {
+        TouchHeartbeat();
+        _heartbeat ??= new Timer(_ => TouchHeartbeat(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private static void TouchHeartbeat()
+    {
+        try
+        {
+            Directory.CreateDirectory(QueueDir);
+            File.WriteAllText(Path.Combine(QueueDir, "heartbeat"), DateTime.UtcNow.Ticks.ToString());
+        }
+        catch (Exception)
+        {
+            // 下次再寫
+        }
+    }
+
     /// <summary>啟動 CharaStudio，讓外掛開始等工作。</summary>
     public static void StartStudio(string gameRoot)
     {
@@ -125,6 +150,7 @@ public static class OutfitRenders
         if (!File.Exists(exe)) throw new FileNotFoundException($"找不到 CharaStudio：{exe}");
         Directory.CreateDirectory(QueueDir);
         File.Delete(Path.Combine(QueueDir, "quit"));
+        KeepAlive();
         // 先寫一份 loading 狀態，避免啟動期間被當成沒在執行而重複啟動
         File.WriteAllText(Path.Combine(QueueDir, "status.txt"), "loading\n" + DateTime.UtcNow.Ticks);
         // 在另一個看不到的桌面上執行，遊戲視窗從頭到尾都不會出現在使用者的桌面和工作列

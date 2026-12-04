@@ -19,7 +19,8 @@ namespace KK_CardManager.Renderer;
 /// - status.txt：外掛寫入，第一行 loading / ready，第二行是最後更新時間（UTC ticks），每兩秒更新一次。
 /// - *.job：KK_CardManager 寫入，每行「卡片路徑 Tab 輸出資料夾」。外掛依序處理，做完刪掉。
 ///   每張卡在輸出資料夾寫入 0.png、1.png…（每套服裝一張），全部完成後寫 done.txt，失敗則寫 error.txt。
-/// - quit：KK_CardManager 建立這個檔案時外掛關閉遊戲；閒置太久也會自己關閉。
+/// - heartbeat：KK_CardManager 執行期間定期更新；太久沒更新（KK_CardManager 意外結束）時外掛關閉遊戲。
+/// - quit：KK_CardManager 建立這個檔案時外掛關閉遊戲。
 /// </summary>
 [BepInPlugin(Guid, "KK_CardManager Outfit Renderer", Version)]
 [BepInDependency(KKAPI.KoikatuAPI.GUID)]
@@ -27,17 +28,21 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 
     private const string ArgName = "--kkcm-render";
     private const int Width = 800;
     private const int Height = 800;
 
-    /// <summary>沒有工作多久之後自動關閉遊戲（KK_CardManager 意外結束沒送 quit 時的保險）。</summary>
-    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// KK_CardManager 多久沒更新 heartbeat 就關閉遊戲（它意外結束、沒送 quit 時的保險）。
+    /// 閒置不會關閉：預覽開著時要一直待命，直到使用者關掉預覽或 KK_CardManager。
+    /// </summary>
+    private static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromMinutes(2);
+
+    private readonly DateTime _started = DateTime.UtcNow;
 
     private string _dir;
-    private DateTime _lastWork = DateTime.UtcNow;
     private DateTime _lastStatus = DateTime.MinValue;
     private string _state = "loading";
 
@@ -73,6 +78,24 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         }
     }
 
+    /// <summary>KK_CardManager 最後一次更新 heartbeat 的時間；還沒有的話用遊戲啟動的時間。</summary>
+    private DateTime LastHeartbeat()
+    {
+        try
+        {
+            var file = Path.Combine(_dir, "heartbeat");
+            if (File.Exists(file))
+            {
+                var time = File.GetLastWriteTimeUtc(file);
+                return time > _started ? time : _started;
+            }
+        }
+        catch (Exception)
+        {
+        }
+        return _started;
+    }
+
     private IEnumerator Run()
     {
         while (!StudioAPI.StudioLoaded) yield return null;
@@ -84,7 +107,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
         while (true)
         {
-            if (File.Exists(Path.Combine(_dir, "quit")) || DateTime.UtcNow - _lastWork > IdleTimeout)
+            if (File.Exists(Path.Combine(_dir, "quit")) || DateTime.UtcNow - LastHeartbeat() > HeartbeatTimeout)
             {
                 TryDelete(Path.Combine(_dir, "quit"));
                 TryDelete(Path.Combine(_dir, "status.txt"));
@@ -123,7 +146,6 @@ public sealed class OutfitRenderer : BaseUnityPlugin
                 var parts = line.Split('\t');
                 if (parts.Length < 2) continue;
                 yield return RenderCard(parts[0], parts[1]);
-                _lastWork = DateTime.UtcNow;
             }
             _state = "ready";
             WriteStatus(true);

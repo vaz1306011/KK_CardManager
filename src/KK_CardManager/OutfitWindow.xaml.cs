@@ -67,7 +67,7 @@ public sealed class OutfitView(int index, string title, IReadOnlyList<OutfitPart
 /// <summary>
 /// 列出角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；視窗跟著主視窗選取的卡片切換。
 /// 打開「遊戲預覽」時在背景開著 CharaStudio，切到還沒畫過的卡就請它畫出每套服裝實際的樣子；
-/// 關掉開關或關掉視窗時一併關閉 CharaStudio。
+/// 關掉開關或結束 KK_CardManager 時才關閉 CharaStudio；關掉這個視窗時繼續開著，下次打開直接沿用。
 /// </summary>
 public partial class OutfitWindow : Window
 {
@@ -86,10 +86,12 @@ public partial class OutfitWindow : Window
         DialogWindow.HideMinMaxButtons(this);
         _gameRoot = gameRoot;
         _timer.Tick += (_, _) => UpdateRender();
-        Closed += (_, _) =>
+        // 關掉這個視窗時背景的 CharaStudio 繼續開著，下次打開不用再等它載入；
+        // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉
+        Closed += (_, _) => _timer.Stop();
+        Loaded += (_, _) =>
         {
-            _timer.Stop();
-            if (PreviewToggle.IsChecked == true) OutfitRenders.Quit();
+            if (OutfitRenders.Status() != null) PreviewToggle.IsChecked = true;
         };
     }
 
@@ -165,6 +167,7 @@ public partial class OutfitWindow : Window
                 OutfitRenders.InstallPlugin(_gameRoot);
             }
             if (OutfitRenders.Status() == null) OutfitRenders.StartStudio(_gameRoot);
+            else OutfitRenders.KeepAlive();
         }
         catch (Exception ex)
         {

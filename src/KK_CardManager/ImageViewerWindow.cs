@@ -33,7 +33,6 @@ public sealed class ImageViewerWindow : Window
         Width = 860;
         Height = 900;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         _image.LayoutTransform = _scale;
         _scroll.Content = _image;

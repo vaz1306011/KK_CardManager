@@ -1559,7 +1559,7 @@ public partial class MainWindow : Window
         if (SelectedCards is not [{ Paths.Count: > 0 } card]) return;
         if (_outfitWindow == null)
         {
-            _outfitWindow = new OutfitWindow(_settings.GameRoot) { Owner = this };
+            _outfitWindow = new OutfitWindow(_settings.GameRoot).Floating(this);
             _outfitWindow.Closed += (_, _) => _outfitWindow = null;
             _outfitWindow.Show();
         }

@@ -142,7 +142,7 @@ public partial class OutfitWindow : Window
 
     #region 遊戲預覽
 
-    private void PreviewToggle_Checked(object sender, RoutedEventArgs e)
+    private async void PreviewToggle_Checked(object sender, RoutedEventArgs e)
     {
         if (_updatingToggle) return;
         try
@@ -150,7 +150,7 @@ public partial class OutfitWindow : Window
             if (!OutfitRenders.IsPluginInstalled(_gameRoot))
             {
                 bool update = File.Exists(OutfitRenders.PluginPath(_gameRoot));
-                if (!update && Dialog.Show(this,
+                if (!update && await Dialog.ShowAsync(this,
                         $"遊戲預覽要把 {OutfitRenders.PluginFileName} 安裝到遊戲的 BepInEx\\plugins 資料夾。\n" +
                         "這個外掛只有在 KK_CardManager 啟動 CharaStudio 時才會動作，平常開遊戲或 Studio 不受影響。\n\n要安裝嗎？",
                         Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
@@ -158,6 +158,8 @@ public partial class OutfitWindow : Window
                     SetToggle(false);
                     return;
                 }
+                // 確認視窗開著時主視窗和這個視窗都能操作，可能已經把開關關掉或關了視窗
+                if (PreviewToggle.IsChecked != true || !IsVisible) return;
                 // 執行中的遊戲還是舊版外掛，先關掉再用新版重開
                 if (update) OutfitRenders.Quit();
                 OutfitRenders.InstallPlugin(_gameRoot);
@@ -167,7 +169,7 @@ public partial class OutfitWindow : Window
         catch (Exception ex)
         {
             SetToggle(false);
-            Dialog.Show(this, "無法開啟遊戲預覽：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "無法開啟遊戲預覽：" + ex.Message, Title, MessageBoxImage.Warning);
             return;
         }
         _previewStarted = DateTime.UtcNow;
@@ -284,7 +286,7 @@ public partial class OutfitWindow : Window
         var images = _outfits.Where(o => o.Render != null).Select(o => (o.Title, o.Render!)).ToList();
         int index = images.FindIndex(i => i.Title == view.Title);
         var title = Title.StartsWith("檢視服裝 - ") ? Title["檢視服裝 - ".Length..] : Title;
-        new ImageViewerWindow(title, images, Math.Max(index, 0)) { Owner = this }.Show();
+        new ImageViewerWindow(title, images, Math.Max(index, 0)).Floating(this).Show();
         e.Handled = true;
     }
 

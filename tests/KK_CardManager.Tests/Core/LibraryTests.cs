@@ -19,6 +19,23 @@ public sealed class LibraryTests : IDisposable
     private static Card Only(Library lib) => Assert.Single(lib.Cards);
 
     [Fact]
+    public void 新建資料夾時由上往下通知每一層_已經有的不通知()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var created = new List<string>();
+        lib.DirCreated += created.Add;
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, @"甲\乙");
+        var cat = lib.CategoryDir(author)!;
+        Assert.Equal([Path.Combine(cat, "甲"), Path.Combine(cat, @"甲\乙")], created.Skip(created.Count - 2));
+        Assert.True(created.Take(created.Count - 2).All(d => cat.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
+
+        created.Clear();
+        lib.AddTag(card, author, "甲");
+        Assert.Empty(created);
+    }
+
+    [Fact]
     public void 匯入放到new資料夾並讀出角色名()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

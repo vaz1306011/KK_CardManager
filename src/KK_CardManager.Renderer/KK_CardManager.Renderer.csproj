@@ -26,6 +26,7 @@
     <Reference Include="Assembly-CSharp-firstpass" HintPath="$(KKGameDir)\CharaStudio_Data\Managed\Assembly-CSharp-firstpass.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(KKGameDir)\CharaStudio_Data\Managed\UnityEngine.dll" Private="false" />
     <Reference Include="BepInEx" HintPath="$(KKGameDir)\BepInEx\core\BepInEx.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(KKGameDir)\BepInEx\core\0Harmony.dll" Private="false" />
     <Reference Include="KKAPI" HintPath="$(KKGameDir)\BepInEx\plugins\KKAPI.dll" Private="false" />
   </ItemGroup>
 

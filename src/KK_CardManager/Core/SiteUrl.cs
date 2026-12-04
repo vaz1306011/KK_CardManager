@@ -76,6 +76,20 @@ public static partial class SiteUrl
         });
     }
 
+    /// <summary>拿掉存的網址（連同「手動清除過」的記號），之後又會依檔名自動比對；不改動修改時間。</summary>
+    public static void Remove(string path)
+    {
+        if (!Path.Exists(path + Stream)) return;
+        bool dir = Directory.Exists(path);
+        FileUtil.WithWritable(path, () =>
+        {
+            var time = dir ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path);
+            File.Delete(path + Stream);
+            if (dir) Directory.SetLastWriteTimeUtc(path, time);
+            else File.SetLastWriteTimeUtc(path, time);
+        });
+    }
+
     /// <summary>
     /// 整理使用者輸入的網址：空白代表清除；沒有寫 http(s):// 時補上 https://。
     /// 不是 http / https 網址時丟出例外。

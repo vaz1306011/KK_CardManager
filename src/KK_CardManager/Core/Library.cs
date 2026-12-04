@@ -250,7 +250,7 @@ public sealed class Library
         if (remove.Count == 0) return;
         if (card.Paths.All(p => remove.Contains(p, StringComparer.OrdinalIgnoreCase)))
         {
-            Directory.CreateDirectory(InboxDir);
+            EnsureDir(InboxDir);
             var inbox = FileUtil.FreePath(InboxDir, card.FileName);
             HardLink.Create(inbox, card.Paths[0]);
             card.Paths.Add(inbox);
@@ -281,12 +281,26 @@ public sealed class Library
         _autoInbox.Remove(card.Key);
     }
 
+    /// <summary>新建資料夾時通知（由上往下），歷史紀錄用來在復原時拿掉這次新建的資料夾。</summary>
+    public event Action<string>? DirCreated;
+
+    /// <summary>建立資料夾（含上層），新建的每一層都通知 <see cref="DirCreated"/>。</summary>
+    private void EnsureDir(string dir)
+    {
+        if (Directory.Exists(dir)) return;
+        var missing = new List<string>();
+        for (var d = Path.GetFullPath(dir); d != null && !Directory.Exists(d); d = Path.GetDirectoryName(d)) missing.Add(d);
+        Directory.CreateDirectory(dir);
+        if (DirCreated is { } handler)
+            foreach (var d in Enumerable.Reverse(missing)) handler(d);
+    }
+
     /// <summary>在資料夾建立卡片的硬連結（已經有就沿用），回傳路徑。</summary>
     private string LinkInto(Card card, string dir)
     {
         var existing = card.Paths.FirstOrDefault(p => SameDir(Path.GetDirectoryName(p), dir));
         if (existing != null) return existing;
-        Directory.CreateDirectory(dir);
+        EnsureDir(dir);
         var path = FileUtil.FreePath(dir, card.FileName, p => HardLink.GetKey(p) == card.Key);
         if (!File.Exists(path)) HardLink.Create(path, card.Paths[0]);
         if (!card.Paths.Contains(path, StringComparer.OrdinalIgnoreCase)) card.Paths.Add(path);
@@ -309,7 +323,7 @@ public sealed class Library
             if (FileUtil.SameContent(full, c.Paths[0]))
                 return (c, false);
 
-        Directory.CreateDirectory(InboxDir);
+        EnsureDir(InboxDir);
         var target = FileUtil.FreePath(InboxDir, Path.GetFileName(full));
         File.Copy(full, target);
         File.SetCreationTime(target, DateTime.Now); // 匯入時間
@@ -585,7 +599,7 @@ public sealed class Library
     private string CreateItemJunction(CategoryConfig cat, string item, string target)
     {
         var dir = ItemFavoriteDir(cat)!;
-        Directory.CreateDirectory(dir);
+        EnsureDir(dir);
         var name = Path.GetFileName(item);
         var link = Path.Combine(dir, name);
         for (int i = 2; Path.Exists(link); i++) link = Path.Combine(dir, $"{name} ({i})");

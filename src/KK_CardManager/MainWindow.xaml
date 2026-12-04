@@ -5,7 +5,7 @@
         x:Name="Root"
         Title="KK Card Manager" Height="800" Width="1280" MinHeight="400" MinWidth="720"
         AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
-        Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown"
+        Loaded="Window_Loaded" Closing="Window_Closing" Activated="Window_Activated" PreviewKeyDown="Window_PreviewKeyDown"
         PreviewMouseDown="Window_PreviewMouseDown">
     <Window.Resources>
         <DataTemplate x:Key="ThumbTemplate">
@@ -69,6 +69,8 @@
                 <Button DockPanel.Dock="Right" Content="遊戲路徑…" Margin="6,0,0,0" Click="GameRoot_Click" />
                 <Button DockPanel.Dock="Right" Content="類別設定…" Margin="6,0,0,0" Click="Categories_Click" />
                 <Button DockPanel.Dock="Right" Content="重新整理" Click="Reload_Click" ToolTip="重新讀取資料夾（F5）" />
+                <Button DockPanel.Dock="Right" Content="歷史紀錄…" Margin="0,0,6,0" Click="History_Click"
+                        ToolTip="改動卡片的動作，點一個就回到做那件事之前（Ctrl+Z 復原、Ctrl+Y 重做）" />
             </DockPanel>
 
             <!-- tag 選單 -->

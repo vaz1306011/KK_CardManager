@@ -1559,7 +1559,7 @@ public partial class MainWindow : Window
         if (SelectedCards is not [{ Paths.Count: > 0 } card]) return;
         if (_outfitWindow == null)
         {
-            _outfitWindow = new OutfitWindow(_settings.GameRoot).Floating(this);
+            _outfitWindow = new OutfitWindow(_settings.GameRoot) { ApplyOrder = ReorderOutfits }.Floating(this);
             _outfitWindow.Closed += (_, _) => _outfitWindow = null;
             _outfitWindow.Show();
         }
@@ -1568,6 +1568,16 @@ public partial class MainWindow : Window
             _outfitWindow.Activate();
         }
         await _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
+    }
+
+    /// <summary>服裝視窗按「套用順序」：重排卡片的服裝並更新清單。</summary>
+    private void ReorderOutfits(string path, IReadOnlyList<int> order)
+    {
+        var card = _lib?.Cards.FirstOrDefault(c => c.Paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+                   ?? throw new InvalidOperationException("找不到這張卡片");
+        _lib!.ReorderOutfits(card, order);
+        RefreshView();
+        StatusText.Text = $"已調整「{card.DisplayName}」的服裝順序";
     }
 
     /// <summary>服裝視窗開著時，選到單一張角色卡就切換過去。</summary>

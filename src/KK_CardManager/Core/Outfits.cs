@@ -10,7 +10,11 @@ public sealed record OutfitPart(string SlotName, int Category, int Id, string? M
 /// <summary>角色卡裡的一套服裝。</summary>
 /// <param name="SubParts">上衣是水手服或制服外套時的三個零件（依序 A、B、C），水手服和外套各一組，用哪組要看上衣的種類。</param>
 public sealed record Outfit(int Index, string Name, IReadOnlyList<OutfitPart> Parts,
-    IReadOnlyList<OutfitPart> SailorParts, IReadOnlyList<OutfitPart> JacketParts);
+    IReadOnlyList<OutfitPart> SailorParts, IReadOnlyList<OutfitPart> JacketParts)
+{
+    /// <summary>名稱是遊戲固定的位置名稱（校服、泳裝…）；MoreOutfits 多出來的服裝是卡片自己取的名稱，會跟著服裝搬。</summary>
+    public bool FixedName { get; init; }
+}
 
 /// <summary>讀角色卡 Coordinate 區塊裡每套服裝用到的衣服。</summary>
 public static class CardOutfits
@@ -81,7 +85,7 @@ public static class CardOutfits
             var parts = Slots.Take(ids.Count).Select((s, k) => Part(s, ids[k])).ToList();
             var sailor = SailorSlots.Take(subIds.Count).Select((s, k) => Part(s, subIds[k])).ToList();
             var jacket = JacketSlots.Take(subIds.Count).Select((s, k) => Part(s, subIds[k])).ToList();
-            result.Add(new Outfit(i, name, parts, sailor, jacket));
+            result.Add(new Outfit(i, name, parts, sailor, jacket) { FixedName = i < names.Length });
         }
         return result;
     }

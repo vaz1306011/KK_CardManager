@@ -727,6 +727,14 @@ public sealed class Library
         card.RefreshFileInfo();
     }
 
+    /// <summary>重排卡片的服裝順序，order[新位置] = 原本的服裝編號。</summary>
+    public void ReorderOutfits(Card card, IReadOnlyList<int> order)
+    {
+        var path = card.Paths[0];
+        FileUtil.WithWritable(path, () => OutfitReorder.ApplyToFile(path, order));
+        card.RefreshFileInfo();
+    }
+
     #endregion
 
     /// <summary>把卡片的所有位置移到資源回收筒。</summary>

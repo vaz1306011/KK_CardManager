@@ -27,14 +27,14 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
 
     private const string ArgName = "--kkcm-render";
     private const int Width = 800;
     private const int Height = 800;
 
-    /// <summary>沒有工作多久之後自動關閉遊戲。</summary>
-    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(15);
+    /// <summary>沒有工作多久之後自動關閉遊戲（KK_CardManager 意外結束沒送 quit 時的保險）。</summary>
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
 
     private string _dir;
     private DateTime _lastWork = DateTime.UtcNow;
@@ -48,7 +48,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         if (i < 0 || i + 1 >= args.Length) return;
         _dir = args[i + 1];
         if (!Directory.Exists(_dir)) Directory.CreateDirectory(_dir);
-        // 視窗沒有焦點或縮到最小時也要繼續跑
+        // 在看不到的背景桌面上執行，沒有焦點也要繼續跑
         Application.runInBackground = true;
         WriteStatus(true);
         StartCoroutine(Run());

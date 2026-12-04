@@ -28,11 +28,14 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.2.0";
+    public const string Version = "1.3.0";
 
     private const string ArgName = "--kkcm-render";
-    private const int Width = 800;
-    private const int Height = 800;
+    /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
+    private const int Size = 1600;
+
+    /// <summary>多重取樣反鋸齒的倍數。</summary>
+    private const int AntiAliasing = 8;
 
     /// <summary>
     /// KK_CardManager 多久沒更新 heartbeat 就關閉遊戲（它意外結束、沒送 quit 時的保險）。
@@ -251,7 +254,10 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         return 1;
     }
 
-    /// <summary>用 Studio 的主相機（燈光跟著相機）從正面拍角色全身。</summary>
+    /// <summary>
+    /// 用 Studio 的主相機（燈光跟著相機）從正面拍角色全身，裁掉周圍的空白。
+    /// 身體網格回報的範圍通常比實際大，只靠它取景人物會很小，所以先畫大一點再依實際畫到的範圍裁切。
+    /// </summary>
     private static byte[] Capture(ChaControl chara)
     {
         var cam = Camera.main;
@@ -265,29 +271,38 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
         var bounds = BodyBounds(chara);
         var center = bounds.center;
-        float aspect = (float)Width / Height;
         float halfHeight = bounds.extents.y * 1.04f;
         float halfWidth = Mathf.Max(bounds.extents.x, bounds.extents.z) * 1.04f;
         float halfFov = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
-        float distance = Mathf.Max(halfHeight, halfWidth / aspect) / Mathf.Tan(halfFov) + bounds.extents.z;
+        float distance = Mathf.Max(halfHeight, halfWidth) / Mathf.Tan(halfFov) + bounds.extents.z;
 
         var forward = chara.transform.forward;
-        var rt = RenderTexture.GetTemporary(Width, Height, 24, RenderTextureFormat.ARGB32);
-        var tex = new Texture2D(Width, Height, TextureFormat.RGB24, false);
+        var rt = RenderTexture.GetTemporary(Size, Size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, AntiAliasing);
+        // 多重取樣的貼圖要先解析成一般貼圖才能讀
+        var resolved = RenderTexture.GetTemporary(Size, Size, 0, RenderTextureFormat.ARGB32);
+        var tex = new Texture2D(Size, Size, TextureFormat.RGB24, false);
+        Texture2D cropped = null;
         var oldActive = RenderTexture.active;
         try
         {
             t.position = center + forward * distance;
             t.rotation = Quaternion.LookRotation(-forward, Vector3.up);
-            cam.aspect = aspect;
+            cam.aspect = 1f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.22f, 0.22f, 0.24f, 1f);
+            // 和服裝視窗預覽框的底色相同（#1E1E20），裁切後留的邊和框融在一起
+            cam.backgroundColor = new Color32(0x1E, 0x1E, 0x20, 0xFF);
             cam.targetTexture = rt;
             cam.Render();
-            RenderTexture.active = rt;
-            tex.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            Graphics.Blit(rt, resolved);
+            RenderTexture.active = resolved;
+            tex.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
             tex.Apply();
-            return tex.EncodeToPNG();
+
+            var area = ContentArea(tex);
+            cropped = new Texture2D(area.width, area.height, TextureFormat.RGB24, false);
+            cropped.SetPixels(tex.GetPixels(area.x, area.y, area.width, area.height));
+            cropped.Apply();
+            return cropped.EncodeToPNG();
         }
         finally
         {
@@ -300,7 +315,55 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             t.position = oldPos;
             t.rotation = oldRot;
             RenderTexture.ReleaseTemporary(rt);
+            RenderTexture.ReleaseTemporary(resolved);
             Destroy(tex);
+            if (cropped != null) Destroy(cropped);
+        }
+    }
+
+    /// <summary>
+    /// 畫面上實際有東西的範圍（和角落的背景色不同的像素），四周留一點邊；整張都是背景時傳回整張。
+    /// 背景色取角落的像素，不受 Studio 調色等後製效果影響。
+    /// </summary>
+    private static Area ContentArea(Texture2D tex)
+    {
+        int w = tex.width, h = tex.height;
+        var pixels = tex.GetPixels32();
+        var bg = pixels[0];
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                var p = pixels[row + x];
+                if (Math.Abs(p.r - bg.r) + Math.Abs(p.g - bg.g) + Math.Abs(p.b - bg.b) <= 12) continue;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+        if (maxX < 0) return new Area(0, 0, w, h);
+        int margin = Math.Max(maxX - minX, maxY - minY) / 30 + 4;
+        minX = Math.Max(0, minX - margin);
+        minY = Math.Max(0, minY - margin);
+        maxX = Math.Min(w - 1, maxX + margin);
+        maxY = Math.Min(h - 1, maxY + margin);
+        return new Area(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    /// <summary>像素範圍（這個版本的 Unity 還沒有 RectInt）。</summary>
+    private struct Area
+    {
+        public readonly int x, y, width, height;
+
+        public Area(int x, int y, int width, int height)
+        {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
         }
     }
 

@@ -6,13 +6,16 @@ using MessagePack;
 namespace KK_CardManager.Core;
 
 /// <summary>
-/// 直接改寫角色卡檔案：修改姓名、把 Koikatsu Sunshine 的卡轉成 KK 卡。
+/// 直接改寫角色卡檔案：修改姓名、KK 卡和 Koikatsu Sunshine 卡互相轉換。
 /// 只替換需要改的位元組，再修正區塊表的位置和大小，其他資料原封不動。
 /// </summary>
 public static class CharaCardEditor
 {
-    /// <summary>KK 認得的 Parameter 版本；KKS 的卡是 0.0.6，KK 讀到比這個新的版本會整張讀不進來。</summary>
+    /// <summary>KK 的 Parameter 版本；KK 讀到比這個新的版本會跳過整個 Parameter（姓名、個性等）。</summary>
     private const string KkParameterVersion = "0.0.5";
+
+    /// <summary>Koikatsu Sunshine 的 Parameter 版本。</summary>
+    private const string SunshineParameterVersion = "0.0.6";
 
     /// <summary>MessagePack 資料裡某個值所在的範圍。</summary>
     private readonly record struct Span(int Start, int End)
@@ -82,38 +85,55 @@ public static class CharaCardEditor
     }
 
     /// <summary>
-    /// 把 Koikatsu Sunshine 的角色卡轉成 KK 卡：卡片標記【KoiKatuCharaSun】改成【KoiKatuChara】，
-    /// Parameter 的版本（區塊表和區塊裡各一處）改成 KK 的版本。其他資料（外觀、服裝、外掛資料）不變。
+    /// KK 卡和 Koikatsu Sunshine 卡互相轉換：卡片標記【KoiKatuChara】⇄【KoiKatuCharaSun】，
+    /// Parameter 的版本（區塊表和區塊裡各一處）0.0.5 ⇄ 0.0.6。其他資料（外觀、服裝、外掛資料）不變。
+    /// 只轉剛好是這兩種組合的卡，並確認轉過去再轉回來會得到和原檔完全相同的檔案（雜湊相同）才寫入。
     /// </summary>
-    public static void ConvertToKK(string path)
+    public static void ConvertGame(string path, bool toSunshine)
     {
         var original = File.ReadAllBytes(path);
+        var result = ConvertBytes(original, toSunshine);
+        byte[] back;
+        try
+        {
+            back = ConvertBytes(result, !toSunshine);
+        }
+        catch (Exception)
+        {
+            back = [];
+        }
+        if (!back.AsSpan().SequenceEqual(original))
+            throw new InvalidOperationException("轉換後無法還原成原本的檔案，未寫入");
+        Overwrite(path, original, result);
+    }
+
+    private static byte[] ConvertBytes(byte[] original, bool toSunshine)
+    {
+        var (fromMarker, fromVersion, toMarker, toVersion) = toSunshine
+            ? (CardReader.CharaMarker, KkParameterVersion, CardReader.SunshineMarker, SunshineParameterVersion)
+            : (CardReader.SunshineMarker, SunshineParameterVersion, CardReader.CharaMarker, KkParameterVersion);
         var l = Parse(original);
-        if (l.Marker != CardReader.SunshineMarker) throw Bad("不是 Koikatsu Sunshine 的卡");
-        if (l.ParamVersion == null || l.ParamVersionSpan.IsEmpty) throw Bad("Parameter 裡找不到版本");
+        if (l.Marker != fromMarker)
+            throw Bad(toSunshine ? $"不是一般的 KK 卡（{l.Marker}）" : "不是 Koikatsu Sunshine 的卡");
         var block = l.ParamBlock;
-        if (block.Version == null || block.VersionSpan.IsEmpty) throw Bad("區塊表裡找不到 Parameter 的版本");
+        if (l.ParamVersionSpan.IsEmpty || block.VersionSpan.IsEmpty) throw Bad("找不到 Parameter 的版本");
+        if (l.ParamVersion != fromVersion || block.Version != fromVersion)
+            throw Bad($"Parameter 版本是 {block.Version} / {l.ParamVersion}，不是 {fromVersion}");
 
-        var kk = new Version(KkParameterVersion);
-        var paramEdits = new List<(Span, byte[])>();
-        if (new Version(l.ParamVersion) > kk) paramEdits.Add((l.ParamVersionSpan, PackString(KkParameterVersion)));
-        var headerEdits = new List<(Span, byte[])>();
-        if (new Version(block.Version) > kk) headerEdits.Add((block.VersionSpan, PackString(KkParameterVersion)));
+        var result = Rewrite(original, l, toMarker,
+            [(l.ParamVersionSpan, PackString(toVersion))], [(block.VersionSpan, PackString(toVersion))]);
 
-        var result = Rewrite(original, l, CardReader.CharaMarker, paramEdits, headerEdits);
-
-        // 寫入前先確認：標記和版本改好了、姓名沒變、其他區塊的資料一個位元組都沒動
+        // 確認：標記和版本改好了、姓名沒變、其他區塊的資料一個位元組都沒動
         var check = Parse(result);
-        bool ok = check.Marker == CardReader.CharaMarker
-                  && new Version(check.ParamVersion!) <= kk
-                  && new Version(check.ParamBlock.Version!) <= kk
+        bool ok = check.Marker == toMarker
+                  && check.ParamVersion == toVersion && check.ParamBlock.Version == toVersion
                   && check.LastName == l.LastName && check.FirstName == l.FirstName
                   && l.Blocks.Where(b => b.Name != "Parameter").All(b =>
                       check.Blocks.FirstOrDefault(n => n.Name == b.Name) is { } nb && nb.Size == b.Size
                       && original.AsSpan(l.DataStart + (int)b.Pos, (int)b.Size)
                           .SequenceEqual(result.AsSpan(check.DataStart + (int)nb.Pos, (int)nb.Size)));
         if (!ok) throw new InvalidOperationException("產生的卡片資料驗證失敗，未寫入");
-        Overwrite(path, original, result);
+        return result;
     }
 
     /// <summary>

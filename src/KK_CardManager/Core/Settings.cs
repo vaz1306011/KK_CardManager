@@ -103,6 +103,9 @@ public sealed class Settings
     /// <summary>右鍵的「尋找相同作者 / 作品…」合併成一個二級選單；false 則每個類別各一項放在第一層。</summary>
     public bool NestFindMenu { get; set; }
 
+    /// <summary>遊戲預覽開關（第一次是開的）：開著時程式一打開就在背景啟動 CharaStudio，關著就不啟動。</summary>
+    public bool GamePreviewEnabled { get; set; } = true;
+
     /// <summary>遊戲根目錄，底下有 UserData。</summary>
     public string GameRoot { get; set; } = "";
 

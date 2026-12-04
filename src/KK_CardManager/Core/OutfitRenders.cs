@@ -194,6 +194,28 @@ public static class OutfitRenders
         }
     }
 
+    /// <summary>背景的 CharaStudio 沒在執行就啟動；剛要它關閉、它還沒看到的話取消，繼續用同一個。</summary>
+    public static void EnsureStudio(string gameRoot)
+    {
+        Directory.CreateDirectory(QueueDir);
+        File.Delete(Path.Combine(QueueDir, "quit"));
+        if (Status() == null) StartStudio(gameRoot);
+        else KeepAlive();
+    }
+
+    /// <summary>馬上結束背景的 CharaStudio（要換遊戲路徑或外掛版本重開，不能等它自己關）。</summary>
+    internal static void Kill()
+    {
+        KillLeftover();
+        try
+        {
+            File.Delete(Path.Combine(QueueDir, "status.txt"));
+        }
+        catch (Exception)
+        {
+        }
+    }
+
     /// <summary>啟動 CharaStudio，讓外掛開始等工作。</summary>
     public static void StartStudio(string gameRoot)
     {

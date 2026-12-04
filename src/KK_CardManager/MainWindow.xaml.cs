@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         NameModeBox.SelectedIndex = (int)_settings.NameMode;
         TreeSortBox.SelectedIndex = (int)_settings.TreeSortMode;
         RestoreWindowPlacement();
+        InitGamePreview();
         // 定期把狀態寫回設定檔，程式當掉時也不會遺失這次的狀態（沒有變化就不寫）
         var autoSave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         autoSave.Tick += (_, _) =>
@@ -115,6 +116,8 @@ public partial class MainWindow : Window
         SectionBox.ItemsSource = _settings.Sections;
         SectionBox.SelectedItem = Section; // 觸發載入
         if (!Directory.Exists(UserData)) ChooseGameRoot();
+        // 要在 InstallGamePlugin 之前：外掛有更新時順便結束還開著舊版的背景遊戲
+        StartGamePreview();
         InstallGamePlugin();
     }
 
@@ -132,6 +135,7 @@ public partial class MainWindow : Window
         SaveSettings();
         // 產生預覽用的 CharaStudio 不用等閒置逾時，跟著關閉
         OutfitRenders.Quit();
+        _previewTimer.Stop();
     }
 
     private void SaveSettings()
@@ -2088,6 +2092,7 @@ public partial class MainWindow : Window
         }
         _settings.GameRoot = dlg.FolderName;
         SaveSettings();
+        StartGamePreview();
         _ = LoadSectionAsync();
     }
 

@@ -104,9 +104,8 @@ public sealed class OutfitView(int index, string name, bool fixedName, IReadOnly
 
 /// <summary>
 /// 列出一張角色卡每套服裝用到的衣服，附上遊戲選單裡的縮圖；每張卡一個視窗，可以同時開好幾個。
-/// 打開「遊戲預覽」時在背景開著 CharaStudio，請它畫出每套服裝實際的樣子；開著好幾個視窗時都會畫，
-/// 最後點的視窗先畫。預覽開關所有視窗共用，關掉開關或結束 KK_CardManager 時才關閉 CharaStudio；
-/// 關掉視窗時繼續開著，下次打開直接沿用。
+/// 遊戲預覽（開關在主視窗，見 <see cref="GamePreview"/>）開著時請背景的 CharaStudio 畫出每套服裝實際的樣子；
+/// 開著好幾個視窗時都會畫，最後點的視窗先畫。
 /// 服裝放錯位置時可以調整順序（例如校服和泳裝對調），整套服裝連同飾品一起搬，按「套用順序」才寫入卡片。
 /// </summary>
 public partial class OutfitWindow : Window
@@ -118,8 +117,6 @@ public partial class OutfitWindow : Window
     private string? _outDir;
     private ObservableCollection<OutfitView> _outfits = [];
     private int _loadVersion;
-    private DateTime _previewStarted;
-    private bool _updatingToggle;
 
     public OutfitWindow(string gameRoot)
     {
@@ -133,24 +130,20 @@ public partial class OutfitWindow : Window
             e.Cancel = true;
             if (await ConfirmCloseAsync()) Close();
         };
-        // 關掉這個視窗時背景的 CharaStudio 繼續開著，下次打開不用再等它載入；
-        // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉。這張卡沒畫完的話不用再畫了
+        // 關掉這個視窗時背景的 CharaStudio 繼續開著；這張卡沒畫完的話不用再畫了
         Closed += (_, _) =>
         {
             _timer.Stop();
-            PreviewSwitched -= OnPreviewSwitched;
+            GamePreview.Changed -= OnPreviewChanged;
             if (_outDir != null && !OutfitRenders.IsDone(_outDir)) OutfitRenders.Cancel(_outDir);
         };
-        PreviewSwitched += OnPreviewSwitched;
+        GamePreview.Changed += OnPreviewChanged;
         // 點到這個視窗時先畫這張卡
         Activated += (_, _) =>
         {
-            if (PreviewToggle.IsChecked == true && _outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
+            if (GamePreview.IsOn && _outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
         };
-        Loaded += (_, _) =>
-        {
-            if (OutfitRenders.Status() != null) PreviewToggle.IsChecked = true;
-        };
+        if (GamePreview.IsOn) _timer.Start();
     }
 
     /// <summary>讀卡片的服裝並找出每件衣服的名稱和縮圖（在背景執行緒呼叫）。</summary>
@@ -199,98 +192,35 @@ public partial class OutfitWindow : Window
         _outfits = new ObservableCollection<OutfitView>(data.Outfits);
         int missing = _outfits.Sum(o => o.Parts.Count(p => p.IsMissing));
         SummaryText.Text = $"共 {_outfits.Count} 套服裝" + (missing > 0 ? $"，有 {missing} 件衣服找不到（缺少模組或是這個遊戲沒有的衣服）。" : "。") +
-                           "小圖是遊戲選單裡的圖示，顏色和花紋是衣服原本的樣子；打開「遊戲預覽」可以看到卡片實際的樣子。" +
+                           "小圖是遊戲選單裡的圖示，顏色和花紋是衣服原本的樣子；主視窗上方的遊戲預覽開著時，大圖是卡片在遊戲裡實際的樣子。" +
                            "服裝放錯位置時，用每套右邊的按鈕調整順序，再按「套用順序」寫入卡片。";
         OutfitList.ItemsSource = _outfits;
         UpdateOrder();
 
         // 以前畫過就直接顯示；開著預覽時沒畫過的交給背景遊戲
         if (OutfitRenders.IsDone(_outDir)) ShowRenders(OutfitRenders.LoadImages(_outDir), done: true);
-        else if (PreviewToggle.IsChecked == true) Enqueue(force: false);
+        else if (GamePreview.IsOn) Enqueue(force: false);
         UpdateRender();
     }
 
     #region 遊戲預覽
 
-    private async void PreviewToggle_Checked(object sender, RoutedEventArgs e)
+    /// <summary>主視窗的遊戲預覽開關打開、關掉，或背景遊戲重開了。</summary>
+    private void OnPreviewChanged()
     {
-        if (_updatingToggle) return;
-        try
+        if (GamePreview.IsOn)
         {
-            if (!OutfitRenders.IsPluginInstalled(_gameRoot))
-            {
-                bool update = File.Exists(OutfitRenders.PluginPath(_gameRoot));
-                if (!update && await Dialog.ShowAsync(this,
-                        $"遊戲預覽要把 {OutfitRenders.PluginFileName} 安裝到遊戲的 BepInEx\\plugins 資料夾。\n" +
-                        "這個外掛只有在 KK_CardManager 啟動 CharaStudio 時才會動作，平常開遊戲或 Studio 不受影響。\n\n要安裝嗎？",
-                        Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
-                {
-                    SetToggle(false);
-                    return;
-                }
-                // 確認視窗開著時主視窗和這個視窗都能操作，可能已經把開關關掉或關了視窗
-                if (PreviewToggle.IsChecked != true || !IsVisible) return;
-                // 執行中的遊戲還是舊版外掛，先關掉再用新版重開
-                if (update) OutfitRenders.Quit();
-                OutfitRenders.InstallPlugin(_gameRoot);
-            }
-            if (OutfitRenders.Status() == null) OutfitRenders.StartStudio(_gameRoot);
-            else OutfitRenders.KeepAlive();
+            // 重開遊戲時清掉了原本的工作，要重新排
+            if (_outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
+            _timer.Start();
         }
-        catch (Exception ex)
-        {
-            SetToggle(false);
-            Dialog.Show(this, "無法開啟遊戲預覽：" + ex.Message, Title, MessageBoxImage.Warning);
-            return;
-        }
-        // 其他視窗的卡也排進去，這個視窗的最後排，最先畫
-        PreviewSwitched?.Invoke(this, true);
-        PreviewStarted(DateTime.UtcNow);
-    }
-
-    private void PreviewToggle_Unchecked(object sender, RoutedEventArgs e)
-    {
-        if (_updatingToggle) return;
-        OutfitRenders.Quit();
-        PreviewSwitched?.Invoke(this, false);
-        PreviewStopped();
-    }
-
-    /// <summary>某個服裝視窗打開或關掉了「遊戲預覽」（所有視窗共用同一個背景遊戲）。</summary>
-    private static event Action<OutfitWindow, bool>? PreviewSwitched;
-
-    private void OnPreviewSwitched(OutfitWindow source, bool on)
-    {
-        if (source == this || (PreviewToggle.IsChecked == true) == on) return;
-        SetToggle(on);
-        if (on) PreviewStarted(DateTime.UtcNow);
-        else PreviewStopped();
-    }
-
-    private void PreviewStarted(DateTime started)
-    {
-        _previewStarted = started;
-        if (_outDir != null && !OutfitRenders.IsDone(_outDir)) Enqueue(force: false);
-        _timer.Start();
+        else _timer.Stop();
         UpdateRender();
-    }
-
-    private void PreviewStopped()
-    {
-        _timer.Stop();
-        UpdateRender();
-    }
-
-    private void SetToggle(bool on)
-    {
-        _updatingToggle = true;
-        PreviewToggle.IsChecked = on;
-        _updatingToggle = false;
     }
 
     private void Rerender_Click(object sender, RoutedEventArgs e)
     {
-        if (_outDir == null || PreviewToggle.IsChecked != true) return;
+        if (_outDir == null || !GamePreview.IsOn) return;
         Enqueue(force: true);
         UpdateRender();
     }
@@ -314,17 +244,9 @@ public partial class OutfitWindow : Window
     /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒一次）。</summary>
     private void UpdateRender()
     {
-        bool on = PreviewToggle.IsChecked == true;
+        var state = GamePreview.Poll();
+        bool on = GamePreview.IsOn;
         var status = on ? OutfitRenders.Status() : null;
-        if (on && status == null && DateTime.UtcNow - _previewStarted > TimeSpan.FromSeconds(10))
-        {
-            // 遊戲被關掉或當掉了
-            _timer.Stop();
-            SetToggle(false);
-            RenderStatusText.Text = "背景的 CharaStudio 已經關閉";
-            RerenderButton.IsEnabled = false;
-            return;
-        }
         RerenderButton.IsEnabled = on && _outDir != null && status is "ready" or "busy";
 
         if (_outDir == null)
@@ -341,7 +263,7 @@ public partial class OutfitWindow : Window
 
         RenderStatusText.Text = error != null ? "產生預覽失敗：" + error
             : done ? (images.Count < _outfits.Count ? $"預覽完成，有 {_outfits.Count - images.Count} 套畫不出來" : "預覽是用遊戲產生的")
-            : !on ? ""
+            : !on ? (state == GamePreviewState.Closed ? "背景的 CharaStudio 已經關閉" : "")
             : status == "loading" ? StatusText(status)
             : status == "busy" && !string.Equals(OutfitRenders.Current(), _outDir, StringComparison.OrdinalIgnoreCase)
                 ? $"等待中：背景遊戲正在畫其他視窗的卡（這張已畫 {images.Count} / {_outfits.Count}）"
@@ -349,7 +271,7 @@ public partial class OutfitWindow : Window
     }
 
     private string StatusText(string? status) => status == "loading"
-        ? $"CharaStudio 在背景啟動中…（{(int)(DateTime.UtcNow - _previewStarted).TotalSeconds} 秒，要等模組載入完）"
+        ? $"CharaStudio 在背景啟動中…（{(int)(DateTime.UtcNow - GamePreview.Started).TotalSeconds} 秒，要等模組載入完）"
         : "背景遊戲已就緒";
 
     private void ShowRenders(Dictionary<int, BitmapSource> images, bool done)

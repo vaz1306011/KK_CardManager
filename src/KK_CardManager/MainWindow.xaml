@@ -66,6 +66,9 @@
                     <ComboBoxItem Content="角色名" />
                     <ComboBoxItem Content="檔案名稱" />
                 </ComboBox>
+                <!-- 排在最右邊，視窗窄時也不會被擠掉；寬度固定，狀態文字長短不同時開關和旁邊的按鈕不會跳動 -->
+                <ToggleButton x:Name="PreviewToggle" DockPanel.Dock="Right" Width="180" Margin="6,0,0,0"
+                              Click="PreviewToggle_Click" />
                 <Button DockPanel.Dock="Right" Content="遊戲路徑…" Margin="6,0,0,0" Click="GameRoot_Click" />
                 <Button DockPanel.Dock="Right" Content="類別設定…" Margin="6,0,0,0" Click="Categories_Click" />
                 <Button DockPanel.Dock="Right" Content="重新整理" Click="Reload_Click" ToolTip="重新讀取資料夾（F5）" />

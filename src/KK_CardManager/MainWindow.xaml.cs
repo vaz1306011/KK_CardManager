@@ -953,10 +953,10 @@ public partial class MainWindow : Window
         CardOpenUrlMenu.IsEnabled = url != null;
         CardOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         CardEditUrlMenu.IsEnabled = _lib != null && sel.Count > 0;
-        var charaVis = _lib?.Section.CardType == CardType.Chara ? Visibility.Visible : Visibility.Collapsed;
-        CardToKKMenu.Visibility = CardToKKSMenu.Visibility = charaVis;
-        CardToKKMenu.IsEnabled = _lib != null && sel.Any(c => c.IsSunshine);
-        CardToKKSMenu.IsEnabled = _lib != null && sel.Any(c => c.GameName != null && !c.IsSunshine);
+        // 只顯示選取的卡能用的方向：KK 卡只有「轉成 KKS 卡」，KKS 卡只有「轉成 KK 卡」，兩種都有就兩個都顯示
+        bool chara = _lib?.Section.CardType == CardType.Chara;
+        CardToKKMenu.Visibility = chara && sel.Any(c => c.IsSunshine) ? Visibility.Visible : Visibility.Collapsed;
+        CardToKKSMenu.Visibility = chara && sel.Any(c => c.GameName != null && !c.IsSunshine) ? Visibility.Visible : Visibility.Collapsed;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }

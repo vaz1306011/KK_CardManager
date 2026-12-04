@@ -42,11 +42,24 @@ public sealed class ClothesCatalog(string gameRoot) : IDisposable
         }
         if (!_mods.TryGetValue(part.ModGuid, out var items))
         {
-            _installed ??= ModIndex.Scan(gameRoot);
+            _installed ??= ScanMods();
             items = _installed.TryGetValue(part.ModGuid, out var mod) ? LoadModLists(mod.Path) : [];
             _mods[part.ModGuid] = items;
         }
         return items.GetValueOrDefault((part.Category, part.Id));
+    }
+
+    /// <summary>遊戲已安裝的模組；沒有 mods 資料夾時當成沒有模組（衣服顯示成缺少模組，而不是整個讀取失敗）。</summary>
+    private Dictionary<string, InstalledMod> ScanMods()
+    {
+        try
+        {
+            return ModIndex.Scan(gameRoot);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new Dictionary<string, InstalledMod>(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>模組是否已安裝（要先呼叫過 Find 才會掃描 mods 資料夾）。</summary>
@@ -164,7 +177,7 @@ public sealed class ClothesCatalog(string gameRoot) : IDisposable
     /// zipmod 裡 abdata/list/characustom 的 CSV：第一行是類別，接著發布編號、清單路徑，
     /// 然後是欄位名稱（ID,Kind,…）和每件衣服一行。
     /// </summary>
-    private static Dictionary<(int, int), ClothesItem> LoadModLists(string zipPath)
+    internal static Dictionary<(int, int), ClothesItem> LoadModLists(string zipPath)
     {
         var items = new Dictionary<(int, int), ClothesItem>();
         try

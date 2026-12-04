@@ -66,7 +66,15 @@ public abstract class MsgPackNode
     {
         if (this is not MsgPackRaw raw) return null;
         var r = new MessagePackReader(raw.Bytes);
-        return r.NextMessagePackType == MessagePackType.Integer ? r.ReadInt32() : null;
+        if (r.NextMessagePackType != MessagePackType.Integer) return null;
+        try
+        {
+            return r.ReadInt32();
+        }
+        catch (OverflowException)
+        {
+            return null; // 超出 int 範圍的不會是服裝編號
+        }
     }
 
     /// <summary>字串值；不是字串時傳回 null。</summary>

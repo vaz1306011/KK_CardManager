@@ -117,6 +117,7 @@ public partial class OutfitWindow : Window
     private string? _outDir;
     private ObservableCollection<OutfitView> _outfits = [];
     private int _loadVersion;
+    private bool _writingOrder;
     private DateTime _previewStarted;
     private bool _updatingToggle;
 
@@ -126,7 +127,7 @@ public partial class OutfitWindow : Window
         DialogWindow.HideMinMaxButtons(this);
         _gameRoot = gameRoot;
         _timer.Tick += (_, _) => UpdateRender();
-        Closing += (_, e) => e.Cancel = !ConfirmPendingOrder(canCancel: true);
+        Closing += (_, e) => e.Cancel = !ConfirmClose();
         // 關掉這個視窗時背景的 CharaStudio 繼續開著，下次打開不用再等它載入；
         // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉
         Closed += (_, _) => _timer.Stop();
@@ -406,7 +407,7 @@ public partial class OutfitWindow : Window
         {
             if (_outfits[i] == view) continue;
             int target = i;
-            var item = new MenuItem { Header = $"和 {_outfits[i].Title} 交換" };
+            var item = new MenuItem { Header = new TextBlock { Text = $"和 {_outfits[i].Title} 交換" } }; // 字串的話「_」會變成快速鍵
             item.Click += (_, _) => Swap(view, target);
             menu.Items.Add(item);
         }
@@ -465,6 +466,8 @@ public partial class OutfitWindow : Window
     {
         if (_cardPath == null || ApplyOrder == null) return false;
         var order = _outfits.Select(o => o.Index).ToList();
+        // 主視窗更新清單時可能觸發選取變更而再切換卡片，寫入中不要再問一次（否則同一個順序會套用兩次）
+        _writingOrder = true;
         try
         {
             ApplyOrder(_cardPath, order);
@@ -473,6 +476,10 @@ public partial class OutfitWindow : Window
         {
             Dialog.Show(this, "寫入失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
+        }
+        finally
+        {
+            _writingOrder = false;
         }
         // 畫好的預覽圖照新順序搬過去，不用重畫
         if (_outDir != null)
@@ -490,13 +497,23 @@ public partial class OutfitWindow : Window
         return true;
     }
 
+    /// <summary>關閉視窗（或主程式）前確認還沒套用的順序；傳回 false 表示使用者要留下來。只問一次。</summary>
+    public bool ConfirmClose()
+    {
+        if (_closeConfirmed) return true;
+        _closeConfirmed = ConfirmPendingOrder(canCancel: true);
+        return _closeConfirmed;
+    }
+
+    private bool _closeConfirmed;
+
     /// <summary>
     /// 切換卡片或關閉視窗前，順序改過但還沒套用時詢問要不要寫入；傳回是否可以繼續。
     /// 切換卡片時主視窗已經選了別張，只能選寫入或放棄。
     /// </summary>
     private bool ConfirmPendingOrder(bool canCancel)
     {
-        if (!IsReordered || _cardName == null) return true;
+        if (_writingOrder || !IsReordered || _cardName == null) return true;
         if (ApplyMessage($"「{_cardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is not var (msg, warn))
         {
             ResetOrder();

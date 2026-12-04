@@ -119,6 +119,12 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        // 服裝視窗有還沒套用的服裝順序時先問；主視窗關閉時擁有的視窗沒辦法自己取消關閉
+        if (_outfitWindow?.ConfirmClose() == false)
+        {
+            e.Cancel = true;
+            return;
+        }
         SaveWindowPlacement();
         SaveSettings();
         // 產生預覽用的 CharaStudio 不用等閒置逾時，跟著關閉

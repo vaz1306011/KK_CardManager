@@ -1,0 +1,331 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using BepInEx;
+using KKAPI.Studio;
+using Studio;
+using UnityEngine;
+using UnityRenderer = UnityEngine.Renderer;
+
+namespace KK_CardManager.Renderer;
+
+/// <summary>
+/// 替 KK_CardManager 畫角色卡每套服裝的預覽圖。
+/// 只有用 --kkcm-render 工作資料夾 啟動 CharaStudio 時才會動作，平常開遊戲完全不做事。
+///
+/// 和 KK_CardManager 之間用工作資料夾溝通：
+/// - status.txt：外掛寫入，第一行 loading / ready，第二行是最後更新時間（UTC ticks），每兩秒更新一次。
+/// - *.job：KK_CardManager 寫入，每行「卡片路徑 Tab 輸出資料夾」。外掛依序處理，做完刪掉。
+///   每張卡在輸出資料夾寫入 0.png、1.png…（每套服裝一張），全部完成後寫 done.txt，失敗則寫 error.txt。
+/// - quit：KK_CardManager 建立這個檔案時外掛關閉遊戲；閒置太久也會自己關閉。
+/// </summary>
+[BepInPlugin(Guid, "KK_CardManager Outfit Renderer", Version)]
+[BepInDependency(KKAPI.KoikatuAPI.GUID)]
+[BepInProcess("CharaStudio")]
+public sealed class OutfitRenderer : BaseUnityPlugin
+{
+    public const string Guid = "kk_cardmanager.renderer";
+    public const string Version = "1.0.0";
+
+    private const string ArgName = "--kkcm-render";
+    private const int Width = 800;
+    private const int Height = 800;
+
+    /// <summary>沒有工作多久之後自動關閉遊戲。</summary>
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(15);
+
+    private string _dir;
+    private DateTime _lastWork = DateTime.UtcNow;
+    private DateTime _lastStatus = DateTime.MinValue;
+    private string _state = "loading";
+
+    private void Awake()
+    {
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, ArgName);
+        if (i < 0 || i + 1 >= args.Length) return;
+        _dir = args[i + 1];
+        if (!Directory.Exists(_dir)) Directory.CreateDirectory(_dir);
+        // 視窗沒有焦點或縮到最小時也要繼續跑
+        Application.runInBackground = true;
+        WriteStatus(true);
+        StartCoroutine(Run());
+    }
+
+    private void Update()
+    {
+        if (_dir != null) WriteStatus(false);
+    }
+
+    private void WriteStatus(bool force)
+    {
+        var now = DateTime.UtcNow;
+        if (!force && (now - _lastStatus).TotalSeconds < 2) return;
+        _lastStatus = now;
+        try
+        {
+            File.WriteAllText(Path.Combine(_dir, "status.txt"), _state + "\n" + now.Ticks);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private IEnumerator Run()
+    {
+        while (!StudioAPI.StudioLoaded) yield return null;
+        // 等其他外掛在 Studio 載入後的初始化做完
+        yield return new WaitForSeconds(1f);
+        _state = "ready";
+        WriteStatus(true);
+        Logger.LogInfo("Ready, watching " + _dir);
+
+        while (true)
+        {
+            if (File.Exists(Path.Combine(_dir, "quit")) || DateTime.UtcNow - _lastWork > IdleTimeout)
+            {
+                TryDelete(Path.Combine(_dir, "quit"));
+                TryDelete(Path.Combine(_dir, "status.txt"));
+                // Studio 關閉時預設會先跳到「確定要離開嗎」的畫面，關掉這個檢查才會直接走正常的結束流程
+                Manager.Scene.Instance.isGameEndCheck = false;
+                Application.Quit();
+                yield break;
+            }
+
+            var job = Directory.GetFiles(_dir, "*.job").OrderBy(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault();
+            if (job == null)
+            {
+                yield return new WaitForSeconds(0.5f);
+                continue;
+            }
+
+            string[] lines = null;
+            try
+            {
+                lines = File.ReadAllLines(job);
+            }
+            catch (Exception)
+            {
+            }
+            if (lines == null)
+            {
+                // 可能還在寫入，等一下再讀
+                yield return new WaitForSeconds(0.5f);
+                continue;
+            }
+            TryDelete(job);
+            _state = "busy";
+            WriteStatus(true);
+            foreach (var line in lines)
+            {
+                var parts = line.Split('\t');
+                if (parts.Length < 2) continue;
+                yield return RenderCard(parts[0], parts[1]);
+                _lastWork = DateTime.UtcNow;
+            }
+            _state = "ready";
+            WriteStatus(true);
+        }
+    }
+
+    private IEnumerator RenderCard(string cardPath, string outDir)
+    {
+        try
+        {
+            Directory.CreateDirectory(outDir);
+            foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("Cannot prepare " + outDir + ": " + ex.Message);
+            yield break;
+        }
+
+        OCIChar chara = null;
+        string error = null;
+        try
+        {
+            Studio.Studio.Instance.InitScene(false);
+            var type = CardSex(cardPath);
+            chara = type == 0 ? AddObjectMale.Add(cardPath) : AddObjectFemale.Add(cardPath);
+        }
+        catch (Exception ex)
+        {
+            error = "載入卡片失敗：" + ex.Message;
+        }
+        if (chara == null)
+        {
+            WriteError(outDir, error ?? "載入卡片失敗");
+            yield break;
+        }
+
+        // 等角色和外掛資料（MaterialEditor、KCOX 等）載入完成
+        yield return WaitFrames(10);
+        yield return new WaitForSeconds(1f);
+
+        int count = chara.charInfo.chaFile.coordinate.Length;
+        for (int i = 0; i < count; i++)
+        {
+            bool ok = true;
+            try
+            {
+                chara.SetCoordinateInfo((ChaFileDefine.CoordinateType)i, true);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("Change outfit " + i + " failed: " + ex.Message);
+                ok = false;
+            }
+            if (!ok) continue;
+
+            yield return WaitFrames(5);
+            // 有室外鞋就穿室外鞋，否則穿室內鞋
+            var parts = chara.charInfo.nowCoordinate.clothes.parts;
+            chara.SetShoesType(parts.Length > 8 && parts[8].id != 0 ? 1 : 0);
+            // MaterialEditor 等外掛換完服裝後會再等幾個畫格才套用
+            yield return WaitFrames(5);
+            yield return new WaitForSeconds(0.8f);
+            yield return new WaitForEndOfFrame();
+
+            try
+            {
+                File.WriteAllBytes(Path.Combine(outDir, i + ".png"), Capture(chara.charInfo));
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("Capture outfit " + i + " failed: " + ex.Message);
+            }
+        }
+
+        try
+        {
+            Studio.Studio.Instance.InitScene(false);
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            File.WriteAllText(Path.Combine(outDir, "done.txt"), count.ToString());
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>讀卡片的性別（0 男、1 女）；讀不到就當女性。</summary>
+    private static int CardSex(string path)
+    {
+        try
+        {
+            var file = new ChaFileControl();
+            if (file.LoadCharaFile(path, byte.MaxValue, true, false)) return file.parameter.sex;
+        }
+        catch (Exception)
+        {
+        }
+        return 1;
+    }
+
+    /// <summary>用 Studio 的主相機（燈光跟著相機）從正面拍角色全身。</summary>
+    private static byte[] Capture(ChaControl chara)
+    {
+        var cam = Camera.main;
+        var t = cam.transform;
+        var oldPos = t.position;
+        var oldRot = t.rotation;
+        var oldTarget = cam.targetTexture;
+        var oldFlags = cam.clearFlags;
+        var oldColor = cam.backgroundColor;
+        var oldAspect = cam.aspect;
+
+        var bounds = BodyBounds(chara);
+        var center = bounds.center;
+        float aspect = (float)Width / Height;
+        float halfHeight = bounds.extents.y * 1.04f;
+        float halfWidth = Mathf.Max(bounds.extents.x, bounds.extents.z) * 1.04f;
+        float halfFov = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+        float distance = Mathf.Max(halfHeight, halfWidth / aspect) / Mathf.Tan(halfFov) + bounds.extents.z;
+
+        var forward = chara.transform.forward;
+        var rt = RenderTexture.GetTemporary(Width, Height, 24, RenderTextureFormat.ARGB32);
+        var tex = new Texture2D(Width, Height, TextureFormat.RGB24, false);
+        var oldActive = RenderTexture.active;
+        try
+        {
+            t.position = center + forward * distance;
+            t.rotation = Quaternion.LookRotation(-forward, Vector3.up);
+            cam.aspect = aspect;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.22f, 0.22f, 0.24f, 1f);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            tex.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            tex.Apply();
+            return tex.EncodeToPNG();
+        }
+        finally
+        {
+            RenderTexture.active = oldActive;
+            cam.targetTexture = oldTarget;
+            cam.clearFlags = oldFlags;
+            cam.backgroundColor = oldColor;
+            cam.aspect = oldAspect;
+            cam.ResetAspect();
+            t.position = oldPos;
+            t.rotation = oldRot;
+            RenderTexture.ReleaseTemporary(rt);
+            Destroy(tex);
+        }
+    }
+
+    /// <summary>身體的範圍：用身體網格，加上頭髮和衣服的高度，不算飾品（翅膀、武器等會讓畫面變得很小）。</summary>
+    private static Bounds BodyBounds(ChaControl chara)
+    {
+        var renderers = new List<UnityRenderer>();
+        if (chara.objBody != null) renderers.AddRange(chara.objBody.GetComponentsInChildren<SkinnedMeshRenderer>(false).Cast<UnityRenderer>());
+        if (chara.objHead != null) renderers.AddRange(chara.objHead.GetComponentsInChildren<UnityRenderer>(false));
+        if (chara.objHair != null)
+            foreach (var h in chara.objHair)
+                if (h != null) renderers.AddRange(h.GetComponentsInChildren<UnityRenderer>(false));
+        if (chara.objClothes != null)
+            foreach (var c in chara.objClothes)
+                if (c != null) renderers.AddRange(c.GetComponentsInChildren<UnityRenderer>(false));
+
+        var list = renderers.Where(r => r != null && r.enabled && r.gameObject.activeInHierarchy).ToList();
+        if (list.Count == 0) return new Bounds(chara.transform.position + Vector3.up * 0.8f, new Vector3(0.6f, 1.7f, 0.4f));
+        var b = list[0].bounds;
+        foreach (var r in list.Skip(1)) b.Encapsulate(r.bounds);
+        return b;
+    }
+
+    private static IEnumerator WaitFrames(int n)
+    {
+        for (int i = 0; i < n; i++) yield return null;
+    }
+
+    private static void WriteError(string outDir, string message)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(outDir, "error.txt"), message);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception)
+        {
+        }
+    }
+}

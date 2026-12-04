@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    KK_CardManager 用來產生服裝預覽的 CharaStudio 外掛（BepInEx 5）。
+    需要遊戲的組件才能建置：dotnet build -p:KKGameDir=遊戲資料夾。
+    建置後會把 dll 複製到 KK_CardManager/Resources，主程式直接內嵌那份，平常建置主程式不需要遊戲。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <AssemblyName>KK_CardManager.Renderer</AssemblyName>
+    <RootNamespace>KK_CardManager.Renderer</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(KKGameDir)\CharaStudio_Data\Managed\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="Assembly-CSharp-firstpass" HintPath="$(KKGameDir)\CharaStudio_Data\Managed\Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(KKGameDir)\CharaStudio_Data\Managed\UnityEngine.dll" Private="false" />
+    <Reference Include="BepInEx" HintPath="$(KKGameDir)\BepInEx\core\BepInEx.dll" Private="false" />
+    <Reference Include="KKAPI" HintPath="$(KKGameDir)\BepInEx\plugins\KKAPI.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KKGameDir)' == '' Or !Exists('$(KKGameDir)\CharaStudio_Data\Managed\Assembly-CSharp.dll')"
+           Text="請用 -p:KKGameDir=遊戲資料夾 指定 Koikatsu 的資料夾" />
+  </Target>
+
+  <Target Name="CopyToApp" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildThisFileDirectory)..\KK_CardManager\Resources" />
+  </Target>
+
+</Project>

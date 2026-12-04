@@ -1234,11 +1234,14 @@ public partial class MainWindow : Window
         List<string> favErrors;
         try
         {
-            (string, List<string>) result = default;
+            // 備份失敗時 Record 不會做動作，renamed 留在 null
+            string? renamed = null;
+            List<string> errors = [];
             Record($"把{cat.Name}「{item.Replace('\\', '/')}」改名為「{input.Trim()}」", lib.CardsInItem(cat, item),
-                () => result = lib.RenameItem(cat, item, input), dirs: [lib.CategoryDir(cat)]);
-            (newItem, favErrors) = result;
-            if (newItem == null) return;
+                () => (renamed, errors) = lib.RenameItem(cat, item, input), dirs: [lib.CategoryDir(cat)]);
+            if (renamed == null) return;
+            newItem = renamed;
+            favErrors = errors;
         }
         catch (Exception ex)
         {

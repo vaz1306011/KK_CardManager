@@ -17,9 +17,7 @@ public static class OutfitRenders
     public const string PluginFileName = "KK_CardManager.Renderer.dll";
     private const string ResourceName = "KK_CardManager.Resources.KK_CardManager.Renderer.dll";
 
-    /// <summary>工作資料夾和預覽圖快取放的地方；測試時換成暫存資料夾，不會碰到真的背景遊戲。</summary>
-    internal static string BaseDir { get; set; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KK_CardManager");
+    private static string BaseDir => AppPaths.LocalData;
 
     /// <summary>和外掛溝通的工作資料夾。</summary>
     public static string QueueDir => Path.Combine(BaseDir, "render-queue");

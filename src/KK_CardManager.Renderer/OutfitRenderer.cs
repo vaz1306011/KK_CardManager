@@ -28,7 +28,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.3.0";
+    public const string Version = "1.3.1";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -116,6 +116,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
                 TryDelete(Path.Combine(_dir, "status.txt"));
                 // Studio 關閉時預設會先跳到「確定要離開嗎」的畫面，關掉這個檢查才會直接走正常的結束流程
                 Manager.Scene.Instance.isGameEndCheck = false;
+                ForceExitLater();
                 Application.Quit();
                 yield break;
             }
@@ -401,6 +402,21 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         catch (Exception)
         {
         }
+    }
+
+    /// <summary>
+    /// 結束流程有時會卡住（例如某個外掛在結束時等不到東西），在看不到的背景桌面上沒人能關掉它，
+    /// 會一直佔著記憶體。過一段時間還沒結束就直接結束程序。
+    /// </summary>
+    private static void ForceExitLater()
+    {
+        var thread = new System.Threading.Thread(() =>
+        {
+            System.Threading.Thread.Sleep(15000);
+            try { System.Diagnostics.Process.GetCurrentProcess().Kill(); }
+            catch (Exception) { }
+        }) { IsBackground = true };
+        thread.Start();
     }
 
     private static void TryDelete(string path)

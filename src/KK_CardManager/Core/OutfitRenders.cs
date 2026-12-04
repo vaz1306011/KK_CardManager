@@ -162,10 +162,33 @@ public static class OutfitRenders
         if (_desktop == IntPtr.Zero) throw new InvalidOperationException("無法建立背景桌面：" + Marshal.GetLastPInvokeErrorMessage());
         var si = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>(), lpDesktop = @"WinSta0\" + DesktopName };
         var cmd = new StringBuilder($"\"{exe}\" --kkcm-render \"{QueueDir}\"");
+        KillLeftover();
         if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, gameRoot, ref si, out var pi))
             throw new InvalidOperationException("無法啟動 CharaStudio：" + Marshal.GetLastPInvokeErrorMessage());
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        try { File.WriteAllText(PidFile, pi.dwProcessId.ToString()); }
+        catch (Exception) { }
+    }
+
+    private static string PidFile => Path.Combine(QueueDir, "studio.pid");
+
+    /// <summary>
+    /// 上次啟動、已經不再回應（沒有狀態）卻還沒結束的背景 CharaStudio：在看不到的桌面上沒人能關，先結束它。
+    /// 只處理自己記下的程序編號，而且要是 CharaStudio。
+    /// </summary>
+    private static void KillLeftover()
+    {
+        try
+        {
+            if (!File.Exists(PidFile) || !int.TryParse(File.ReadAllText(PidFile), out int pid)) return;
+            using var p = Process.GetProcessById(pid);
+            if (p.ProcessName.Equals("CharaStudio", StringComparison.OrdinalIgnoreCase)) p.Kill();
+        }
+        catch (Exception)
+        {
+            // 已經結束了
+        }
     }
 
     private const string DesktopName = "KK_CardManager_Render";

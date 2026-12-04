@@ -197,7 +197,7 @@ public sealed class Dialog : Window
             _ => MessageBoxResult.OK,
         };
         var list = ButtonsFor(buttons).ToList();
-        var dlg = new Dialog(message, title, list.Select(b => (b.Item1, b.Item3, b.Item4)), image) { Owner = owner };
+        var dlg = new Dialog(message, title, list.Select(b => (b.Item1, b.Item3, b.Item4)), image).Floating(owner);
         dlg.ShowDialog();
         return dlg._clicked >= 0 ? list[dlg._clicked].Item2 : cancel;
     }
@@ -206,7 +206,7 @@ public sealed class Dialog : Window
     public static int Choose(Window owner, string message, string title, IReadOnlyList<string> options)
     {
         var buttons = options.Select(o => (o, false, false)).Append(("取消", false, true));
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question) { Owner = owner };
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question).Floating(owner);
         dlg.ShowDialog();
         return dlg._clicked < options.Count ? dlg._clicked : -1;
     }
@@ -215,7 +215,7 @@ public sealed class Dialog : Window
     public static bool[]? Checklist(Window owner, string message, string title, IReadOnlyList<(string Label, bool Checked)> items)
     {
         var buttons = new[] { ("確定", true, false), ("取消", false, true) };
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, null, items) { Owner = owner };
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, null, items).Floating(owner);
         dlg.ShowDialog();
         return dlg._clicked == 0 ? dlg._checks.Select(b => b.IsChecked == true).ToArray() : null;
     }
@@ -228,7 +228,7 @@ public sealed class Dialog : Window
     public static string[]? InputFields(Window owner, string message, string title, IReadOnlyList<(string? Label, string Value)> fields)
     {
         var buttons = new[] { ("確定", true, false), ("取消", false, true) };
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, fields) { Owner = owner };
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, fields).Floating(owner);
         dlg.ShowDialog();
         return dlg._clicked == 0 ? dlg._inputs.Select(b => b.Text).ToArray() : null;
     }

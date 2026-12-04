@@ -841,7 +841,7 @@ public partial class MainWindow : Window
         var cards = SelectedCards;
         if (_lib == null || cards.Count == 0) return;
         var lib = _lib;
-        var win = new TagSearchWindow(lib, cards) { Owner = this };
+        var win = new TagSearchWindow(lib, cards).Floating(this);
         if (win.ShowDialog() != true) return;
         // 先記下卡片：第一個分類設完後卡片可能離開目前的篩選、選取被清掉
         foreach (var g in win.Result.GroupBy(r => r.Category))
@@ -1556,7 +1556,7 @@ public partial class MainWindow : Window
                 Dialog.Show(this, $"檢查了 {cards.Count} 張卡，都沒有用到模組。", Title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            var win = new ModCheckWindow(cards, gameRoot, used, installedCount) { Owner = this };
+            var win = new ModCheckWindow(cards, gameRoot, used, installedCount).Floating(this);
             win.Refreshed += RecheckModColumn;
             win.Show();
         }
@@ -1943,7 +1943,7 @@ public partial class MainWindow : Window
 
     private void Categories_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new CategoryWindow(_settings, Section, _lib?.Root) { Owner = this };
+        var dlg = new CategoryWindow(_settings, Section, _lib?.Root).Floating(this);
         if (dlg.ShowDialog() != true) return;
         SaveSettings();
         _ = LoadSectionAsync();

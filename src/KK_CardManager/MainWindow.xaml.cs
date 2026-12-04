@@ -121,6 +121,8 @@ public partial class MainWindow : Window
     {
         SaveWindowPlacement();
         SaveSettings();
+        // 產生預覽用的 CharaStudio 不用等閒置逾時，跟著關閉
+        OutfitRenders.Quit();
     }
 
     private void SaveSettings()
@@ -803,6 +805,7 @@ public partial class MainWindow : Window
     {
         UpdatePickerValues();
         UpdateStatus();
+        SyncOutfitWindow();
     }
 
     /// <summary>
@@ -963,6 +966,8 @@ public partial class MainWindow : Window
         bool chara = _lib?.Section.CardType == CardType.Chara;
         CardToKKMenu.Visibility = chara && sel.Any(c => c.IsSunshine) ? Visibility.Visible : Visibility.Collapsed;
         CardToKKSMenu.Visibility = chara && sel.Any(c => c.GameName != null && !c.IsSunshine) ? Visibility.Visible : Visibility.Collapsed;
+        CardOutfitMenu.Visibility = chara ? Visibility.Visible : Visibility.Collapsed;
+        CardOutfitMenu.IsEnabled = sel.Count == 1 && sel[0].GameName != null;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -1545,6 +1550,32 @@ public partial class MainWindow : Window
     private void OpenLocation_Click(object sender, RoutedEventArgs e) => OpenLocation(SelectedCards.FirstOrDefault());
 
     private void CardOpenUrl_Click(object sender, RoutedEventArgs e) => OpenUrl(SelectedCards.FirstOrDefault()?.Url);
+
+    private OutfitWindow? _outfitWindow;
+
+    /// <summary>右鍵「檢視服裝…」：開啟服裝視窗，列出選取角色卡每套服裝用到的衣服；視窗開著時跟著選取切換。</summary>
+    private async void ViewOutfits_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedCards is not [{ Paths.Count: > 0 } card]) return;
+        if (_outfitWindow == null)
+        {
+            _outfitWindow = new OutfitWindow(_settings.GameRoot).Floating(this);
+            _outfitWindow.Closed += (_, _) => _outfitWindow = null;
+            _outfitWindow.Show();
+        }
+        else
+        {
+            _outfitWindow.Activate();
+        }
+        await _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
+    }
+
+    /// <summary>服裝視窗開著時，選到單一張角色卡就切換過去。</summary>
+    private void SyncOutfitWindow()
+    {
+        if (_outfitWindow != null && SelectedCards is [{ Paths.Count: > 0, GameName: not null } card])
+            _ = _outfitWindow.ShowCard(card.DisplayName, card.Paths[0]);
+    }
 
     private bool _checkingMods;
 

@@ -1,0 +1,77 @@
+<Window x:Class="KK_CardManager.OutfitWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="檢視服裝" Height="720" Width="1080" MinHeight="300" MinWidth="480"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
+    <DockPanel Margin="12">
+        <TextBlock x:Name="SummaryText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ToggleButton x:Name="PreviewToggle" Content="遊戲預覽" MinWidth="80" Margin="0,0,6,0"
+                              Checked="PreviewToggle_Checked" Unchecked="PreviewToggle_Unchecked"
+                              ToolTip="打開時在背景開著 CharaStudio，切到沒畫過的卡就畫出每套服裝在遊戲裡的樣子（顏色、MaterialEditor 等外掛都會套用）；關掉開關或結束程式時才關閉 CharaStudio，關掉服裝視窗時繼續開著" />
+                <Button x:Name="RerenderButton" Content="重新產生" MinWidth="80" Margin="0,0,6,0" Click="Rerender_Click" IsEnabled="False"
+                        ToolTip="卡片沒變但遊戲裡的模組或外掛有更新時，重新畫這張卡" />
+                <Button Content="關閉" MinWidth="80" IsCancel="True" Click="Close_Click" />
+            </StackPanel>
+            <TextBlock x:Name="RenderStatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Opacity="0.8" />
+        </DockPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="OutfitList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,0,0,14">
+                            <Border DockPanel.Dock="Left" Width="240" Height="240" Margin="0,0,12,0" CornerRadius="4" Background="#1E1E20"
+                                    Visibility="{Binding RenderVisibility}" ToolTip="點一下看大圖" Cursor="Hand"
+                                    MouseLeftButtonDown="Render_MouseLeftButtonDown">
+                                <Grid>
+                                    <Image Source="{Binding Render}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock Text="{Binding RenderPlaceholder}" Foreground="White" Opacity="0.6" TextWrapping="Wrap" TextAlignment="Center"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8" />
+                                </Grid>
+                            </Border>
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" FontSize="14" FontWeight="Bold" Margin="0,0,0,6" />
+                            <ItemsControl ItemsSource="{Binding Parts}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Width="88" Margin="0,0,6,8" ToolTip="{Binding ToolTip}" Background="Transparent">
+                                            <Border Width="84" Height="84" BorderThickness="1" CornerRadius="4"
+                                                    BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}">
+                                                <Grid>
+                                                    <Image Source="{Binding Image}" Stretch="Uniform" Margin="2"
+                                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    <TextBlock Text="{Binding Placeholder}" Opacity="0.6" TextWrapping="Wrap" TextAlignment="Center"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4" />
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock Text="{Binding SlotName}" Opacity="0.6" FontSize="11" TextAlignment="Center" Margin="0,2,0,0" />
+                                            <TextBlock Text="{Binding Name}" TextAlignment="Center" TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                                                <Setter Property="Foreground" Value="#FF99A4" />
+                                                                <Setter Property="FontWeight" Value="Bold" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

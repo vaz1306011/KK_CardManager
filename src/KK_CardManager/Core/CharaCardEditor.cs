@@ -61,6 +61,16 @@ public static class CharaCardEditor
         public Block ParamBlock => Blocks.First(b => b.Name == "Parameter");
     }
 
+    /// <summary>角色卡各區塊的資料（區塊名稱 → 內容）與卡片標記。</summary>
+    internal static (string Marker, Dictionary<string, ReadOnlyMemory<byte>> Blocks) ReadBlocks(byte[] bytes)
+    {
+        var l = Parse(bytes);
+        var blocks = new Dictionary<string, ReadOnlyMemory<byte>>();
+        foreach (var b in l.Blocks)
+            blocks[b.Name] = bytes.AsMemory(l.DataStart + (int)b.Pos, (int)b.Size);
+        return (l.Marker, blocks);
+    }
+
     public static (string Last, string First) Read(string path)
     {
         var l = Parse(File.ReadAllBytes(path));

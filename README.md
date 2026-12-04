@@ -34,6 +34,7 @@ The folder structure itself is the tag data. There is no separate database, so t
   - Edit tags, find cards with the same tag
   - Rename the file (F2): every hard link of the card is renamed together
   - Change the character name: rewrites the name stored in the card
+  - View outfits: lists the clothes of each outfit with their names and the thumbnails from the in-game menu (both base game and mod clothes), so you can tell which outfit is which
   - Open / edit its website
 - Websites of character cards are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
   - The URL is stored in an NTFS alternate data stream of the file, so the card content isn't changed and the URL follows the card through renames, moves and hard links

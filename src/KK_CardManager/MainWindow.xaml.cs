@@ -963,6 +963,8 @@ public partial class MainWindow : Window
         bool chara = _lib?.Section.CardType == CardType.Chara;
         CardToKKMenu.Visibility = chara && sel.Any(c => c.IsSunshine) ? Visibility.Visible : Visibility.Collapsed;
         CardToKKSMenu.Visibility = chara && sel.Any(c => c.GameName != null && !c.IsSunshine) ? Visibility.Visible : Visibility.Collapsed;
+        CardOutfitMenu.Visibility = chara ? Visibility.Visible : Visibility.Collapsed;
+        CardOutfitMenu.IsEnabled = sel.Count == 1 && sel[0].GameName != null;
 
         if (sender is ContextMenu menu) BuildFindMenu(menu, sel.FirstOrDefault());
     }
@@ -1545,6 +1547,32 @@ public partial class MainWindow : Window
     private void OpenLocation_Click(object sender, RoutedEventArgs e) => OpenLocation(SelectedCards.FirstOrDefault());
 
     private void CardOpenUrl_Click(object sender, RoutedEventArgs e) => OpenUrl(SelectedCards.FirstOrDefault()?.Url);
+
+    private bool _loadingOutfits;
+
+    /// <summary>右鍵「檢視服裝…」：列出選取角色卡每套服裝用到的衣服和縮圖。</summary>
+    private async void ViewOutfits_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedCards is not [{ Paths.Count: > 0 } card] || _loadingOutfits) return;
+        _loadingOutfits = true;
+        var (path, gameRoot) = (card.Paths[0], _settings.GameRoot);
+        StatusText.Text = "讀取服裝中…";
+        try
+        {
+            var outfits = await Task.Run(() => OutfitWindow.Load(path, gameRoot));
+            UpdateStatus();
+            new OutfitWindow(card.DisplayName, outfits) { Owner = this }.Show();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus();
+            Dialog.Show(this, "讀取服裝失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _loadingOutfits = false;
+        }
+    }
 
     private bool _checkingMods;
 

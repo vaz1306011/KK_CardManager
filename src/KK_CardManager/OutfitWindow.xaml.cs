@@ -111,7 +111,8 @@ public sealed class OutfitView(int index, string name, bool fixedName, IReadOnly
 public partial class OutfitWindow : Window
 {
     private readonly string _gameRoot;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(0.25) };
+    private readonly Dictionary<string, (DateTime Time, BitmapSource Image)> _loadedRenders = [];
     private string? _cardName;
     private string? _cardPath;
     private string? _outDir;
@@ -198,7 +199,7 @@ public partial class OutfitWindow : Window
         UpdateOrder();
 
         // 以前畫過就直接顯示；開著預覽時沒畫過的交給背景遊戲
-        if (OutfitRenders.IsDone(_outDir)) ShowRenders(OutfitRenders.LoadImages(_outDir), done: true);
+        if (OutfitRenders.IsDone(_outDir)) ShowRenders(OutfitRenders.LoadImages(_outDir, _loadedRenders), done: true);
         else if (GamePreview.IsOn) Enqueue(force: false);
         UpdateRender();
     }
@@ -241,7 +242,7 @@ public partial class OutfitWindow : Window
         if (force) ShowRenders([], done: false);
     }
 
-    /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒一次）。</summary>
+    /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒四次）。</summary>
     private void UpdateRender()
     {
         var state = GamePreview.Poll();
@@ -257,7 +258,7 @@ public partial class OutfitWindow : Window
         bool done = OutfitRenders.IsDone(_outDir);
         var error = OutfitRenders.Error(_outDir);
         // KKS 卡在 KK 的 Studio 裡會補成 7 套（多的是空的），只看卡片本身有的服裝
-        var images = OutfitRenders.LoadImages(_outDir).Where(kv => kv.Key < _outfits.Count).ToDictionary();
+        var images = OutfitRenders.LoadImages(_outDir, _loadedRenders).Where(kv => kv.Key < _outfits.Count).ToDictionary();
         if (done || error != null || images.Count > 0 || on) ShowRenders(images, done || error != null);
         else HideRenders();
 

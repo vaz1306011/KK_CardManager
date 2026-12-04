@@ -31,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.3.3";
+    public const string Version = "1.4.0";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>

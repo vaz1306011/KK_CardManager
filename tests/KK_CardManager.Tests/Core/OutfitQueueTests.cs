@@ -4,10 +4,11 @@ using KK_CardManager.Core;
 namespace KK_CardManager.Tests.Core;
 
 /// <summary>
-/// 排給背景遊戲畫預覽的工作：只畫目前在看的卡，切換時取消其他工作，已經畫好的服裝留著接著畫。
+/// 排給背景遊戲畫預覽的工作：每張卡一個，最近排的先畫，已經畫好的服裝留著接著畫，關掉視窗時取消那張卡。
 /// 測試時工作資料夾是暫存資料夾（見 AppData）。
 /// </summary>
-[Collection(nameof(OutfitQueueTests))]
+// 服裝視窗的測試也會用到同一個工作資料夾，不能同時跑
+[Collection(KK_CardManager.Tests.Ui.UiCollection.Name)]
 public sealed class OutfitQueueTests : IDisposable
 {
     private readonly string _out = Path.Combine(Path.GetTempPath(), "KK_CardManager.Tests", "queue-" + Guid.NewGuid().ToString("N"));
@@ -37,14 +38,30 @@ public sealed class OutfitQueueTests : IDisposable
     /// <summary>照外掛的方式標示正在畫哪張卡。</summary>
     private static void Rendering(string outDir) => File.WriteAllText(Path.Combine(OutfitRenders.QueueDir, "current.txt"), outDir);
 
+    private static string JobOf(string outDir) =>
+        Directory.GetFiles(OutfitRenders.QueueDir, "*.job").Single(f => File.ReadAllText(f).Contains(outDir));
+
     [Fact]
-    public void 切到別張卡時取消還沒開始的工作()
+    public void 每張卡一個工作_開著好幾個視窗時都會畫()
     {
         var a = Out("a");
         var b = Out("b");
         OutfitRenders.Enqueue("a.png", a);
         OutfitRenders.Enqueue("b.png", b);
-        Assert.Equal([$"b.png\t{b}\n"], Jobs());
+        Assert.Equal([$"a.png\t{a}\n", $"b.png\t{b}\n"], Jobs().Order());
+    }
+
+    [Fact]
+    public void 再排一次同一張卡時取代原本的工作並排到最新_外掛會先畫它()
+    {
+        var a = Out("a");
+        var b = Out("b");
+        OutfitRenders.Enqueue("a.png", a);
+        File.SetLastWriteTimeUtc(JobOf(a), DateTime.UtcNow.AddMinutes(-1));
+        OutfitRenders.Enqueue("b.png", b);
+        OutfitRenders.Enqueue("a.png", a);
+        Assert.Equal(2, Jobs().Count);
+        Assert.True(File.GetLastWriteTimeUtc(JobOf(a)) >= File.GetLastWriteTimeUtc(JobOf(b)));
     }
 
     [Fact]
@@ -71,33 +88,26 @@ public sealed class OutfitQueueTests : IDisposable
     }
 
     [Fact]
-    public void 正在畫的卡不重複排_但其他工作還是取消()
+    public void 關掉視窗時只取消那張卡()
     {
         var a = Out("a");
         var b = Out("b");
         OutfitRenders.Enqueue("a.png", a);
-        File.Delete(Directory.GetFiles(OutfitRenders.QueueDir, "*.job")[0]); // 外掛拿走工作開始畫
-        Rendering(a);
-        Assert.Equal(a, OutfitRenders.Current());
-
-        // 切到 B 又馬上切回 A：B 的工作要取消，A 繼續畫
         OutfitRenders.Enqueue("b.png", b);
-        OutfitRenders.Enqueue("a.png", a);
-        Assert.Empty(Jobs());
-
-        // 正在畫的卡要重畫時還是要排
-        OutfitRenders.Enqueue("a.png", a, force: true);
-        Assert.Single(Jobs());
+        OutfitRenders.Cancel(a);
+        OutfitRenders.Cancel(Out("沒有排過"));
+        Assert.Equal([$"b.png\t{b}\n"], Jobs());
     }
 
     [Fact]
-    public void 正在畫別張卡時排新的工作讓外掛停下來改畫()
+    public void 重新啟動遊戲前清掉上次留下的工作和正在畫的記號()
     {
         var a = Out("a");
-        var b = Out("b");
-        Directory.CreateDirectory(OutfitRenders.QueueDir);
+        OutfitRenders.Enqueue("a.png", a);
         Rendering(a);
-        OutfitRenders.Enqueue("b.png", b);
-        Assert.Equal([$"b.png\t{b}\n"], Jobs());
+        Assert.Equal(a, OutfitRenders.Current());
+        OutfitRenders.ClearQueue();
+        Assert.Empty(Jobs());
+        Assert.Null(OutfitRenders.Current());
     }
 }

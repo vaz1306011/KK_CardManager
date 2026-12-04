@@ -177,8 +177,8 @@ public static class OutfitRenders
         if (!File.Exists(exe)) throw new FileNotFoundException($"找不到 CharaStudio：{exe}");
         Directory.CreateDirectory(QueueDir);
         File.Delete(Path.Combine(QueueDir, "quit"));
-        // 上次被強制結束時留下的「正在畫」記號，不清掉的話那張卡不會再排
-        File.Delete(Path.Combine(QueueDir, "current.txt"));
+        // 上次留下的工作（已經關掉的視窗）不用畫；開著的視窗會再排
+        ClearQueue();
         KeepAlive();
         // 先寫一份 loading 狀態，避免啟動期間被當成沒在執行而重複啟動
         File.WriteAllText(Path.Combine(QueueDir, "status.txt"), "loading\n" + DateTime.UtcNow.Ticks);
@@ -265,26 +265,17 @@ public static class OutfitRenders
         }
     }
 
+    private static string JobFile(string outDir) => Path.Combine(QueueDir,
+        Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(outDir).ToUpperInvariant())))[..16] + ".job");
+
     /// <summary>
-    /// 請外掛畫這張卡（只畫目前在看的卡）：其他還沒開始的工作取消，外掛正在畫別張卡時也會停下來改畫這張。
-    /// 已經畫好的服裝留著，接著畫剩下的；<paramref name="force"/> 為 true 時全部重畫。
-    /// 外掛正在畫這張卡時不用再排一次。
+    /// 請外掛畫這張卡。每張卡一個工作，外掛先畫最近排的（使用者正在看的視窗），
+    /// 正在畫別張卡時會停下來先畫這張，之後再回去畫完。已經畫好的服裝留著，接著畫剩下的；
+    /// <paramref name="force"/> 為 true 時全部重畫。
     /// </summary>
     public static void Enqueue(string cardPath, string outDir, bool force = false)
     {
         Directory.CreateDirectory(QueueDir);
-        foreach (var job in Directory.GetFiles(QueueDir, "*.job"))
-        {
-            try
-            {
-                File.Delete(job);
-            }
-            catch (Exception)
-            {
-                // 外掛剛好在讀，它畫完一套服裝後會看到新的工作而停下來
-            }
-        }
-        if (!force && string.Equals(Current(), outDir, StringComparison.OrdinalIgnoreCase)) return;
         if (Directory.Exists(outDir))
         {
             foreach (var f in Directory.GetFiles(outDir))
@@ -296,7 +287,37 @@ public static class OutfitRenders
         }
         var temp = Path.Combine(QueueDir, Guid.NewGuid().ToString("N") + ".tmp");
         File.WriteAllText(temp, $"{cardPath}\t{outDir}{(force ? "\tforce" : "")}\n");
-        File.Move(temp, Path.ChangeExtension(temp, ".job"));
+        // 取代同一張卡原本的工作，修改時間變成最新，外掛就會先畫它
+        File.Move(temp, JobFile(outDir), true);
+        File.SetLastWriteTimeUtc(JobFile(outDir), DateTime.UtcNow);
+    }
+
+    /// <summary>不用再畫這張卡了（視窗關掉）；外掛正在畫的話會停下來，已經畫好的服裝圖留著。</summary>
+    public static void Cancel(string outDir)
+    {
+        try
+        {
+            File.Delete(JobFile(outDir));
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>清掉所有工作和「正在畫」的記號（重新啟動遊戲前，上次留下的不再需要）。</summary>
+    internal static void ClearQueue()
+    {
+        if (!Directory.Exists(QueueDir)) return;
+        foreach (var f in Directory.GetFiles(QueueDir, "*.job").Append(Path.Combine(QueueDir, "current.txt")))
+        {
+            try
+            {
+                File.Delete(f);
+            }
+            catch (Exception)
+            {
+            }
+        }
     }
 
     /// <summary>請外掛關閉遊戲。</summary>

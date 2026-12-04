@@ -17,11 +17,11 @@ namespace KK_CardManager.Renderer;
 ///
 /// 和 KK_CardManager 之間用工作資料夾溝通：
 /// - status.txt：外掛寫入，第一行 loading / ready，第二行是最後更新時間（UTC ticks），每兩秒更新一次。
-/// - *.job：KK_CardManager 寫入，每行「卡片路徑 Tab 輸出資料夾」，最後加上「Tab force」表示全部重畫。外掛依序處理，開始時刪掉。
+/// - *.job：KK_CardManager 寫入，每張卡一個，內容是「卡片路徑 Tab 輸出資料夾」，最後加上「Tab force」表示全部重畫。
+///   外掛先畫修改時間最新的（使用者正在看的），畫完才刪掉。畫的途中出現更新的工作（使用者切到別的視窗）、
+///   這張卡的工作被刪掉（視窗關掉）或要求重畫時就停下來，已經畫好的服裝圖留著，之後回來接著畫剩下的。
 ///   每張卡在輸出資料夾寫入 0.png、1.png…（每套服裝一張），全部完成後寫 done.txt，失敗則寫 error.txt。
-///   已經有的服裝圖不重畫（上次畫到一半被換掉的卡接著畫）。
-/// - current.txt：外掛寫入，正在畫的卡的輸出資料夾。畫的途中出現新的 *.job（使用者切到別張卡）就停下來，
-///   已經畫好的服裝圖留著，不寫 done.txt。
+/// - current.txt：外掛寫入，正在畫的卡的輸出資料夾。
 /// - heartbeat：KK_CardManager 執行期間定期更新；太久沒更新（KK_CardManager 意外結束）時外掛關閉遊戲。
 /// - quit：KK_CardManager 建立這個檔案時外掛關閉遊戲。
 /// </summary>
@@ -31,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.3.2";
+    public const string Version = "1.3.3";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -125,49 +125,90 @@ public sealed class OutfitRenderer : BaseUnityPlugin
                 yield break;
             }
 
-            var job = Directory.GetFiles(_dir, "*.job").OrderBy(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault();
+            var job = Directory.GetFiles(_dir, "*.job").OrderByDescending(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault();
             if (job == null)
             {
                 yield return new WaitForSeconds(0.5f);
                 continue;
             }
 
-            string[] lines = null;
+            string[] parts = null;
+            DateTime time = DateTime.MinValue;
             try
             {
-                lines = File.ReadAllLines(job);
+                time = File.GetLastWriteTimeUtc(job);
+                parts = File.ReadAllText(job).Trim('\r', '\n').Split('\t');
             }
             catch (Exception)
             {
             }
-            if (lines == null)
+            if (parts == null)
             {
                 // 可能還在寫入，等一下再讀
                 yield return new WaitForSeconds(0.5f);
                 continue;
             }
-            TryDelete(job);
+            if (parts.Length < 2)
+            {
+                TryDelete(job);
+                continue;
+            }
+            bool force = parts.Length > 2 && parts[2] == "force";
+            if (force)
+            {
+                // 舊圖在開始畫時刪掉；中途停下來再回來時不用再重畫一次已經畫好的
+                try
+                {
+                    File.WriteAllText(job, parts[0] + "\t" + parts[1] + "\n");
+                    File.SetLastWriteTimeUtc(job, time);
+                }
+                catch (Exception)
+                {
+                }
+            }
+            _job = job;
+            _jobTime = time;
+            _finished = false;
             _state = "busy";
             WriteStatus(true);
-            foreach (var line in lines)
+            WriteFile("current.txt", parts[1]);
+            yield return RenderCard(parts[0], parts[1], force);
+            TryDelete(Path.Combine(_dir, "current.txt"));
+            // 畫完了（或畫不出來）才刪掉工作；途中又被排了重畫時留著
+            try
             {
-                var parts = line.Split('\t');
-                if (parts.Length < 2) continue;
-                WriteFile("current.txt", parts[1]);
-                yield return RenderCard(parts[0], parts[1], parts.Length > 2 && parts[2] == "force");
-                TryDelete(Path.Combine(_dir, "current.txt"));
+                if (_finished && File.Exists(job) && File.GetLastWriteTimeUtc(job) == _jobTime) File.Delete(job);
             }
+            catch (Exception)
+            {
+            }
+            _job = null;
             _state = "ready";
             WriteStatus(true);
         }
     }
 
-    /// <summary>有新的工作（使用者切到別張卡）或要關閉時，停下正在畫的卡。</summary>
+    private string _job;
+    private DateTime _jobTime;
+    private bool _finished;
+
+    /// <summary>
+    /// 停下正在畫的卡：要關閉、這張卡的工作被刪掉（視窗關掉）或要求重畫，
+    /// 或有更新的工作（使用者切到別的視窗）。同一張卡又被排一次（例如切回它的視窗）時繼續畫。
+    /// </summary>
     private bool Interrupted()
     {
         try
         {
-            return Directory.GetFiles(_dir, "*.job").Length > 0 || File.Exists(Path.Combine(_dir, "quit"));
+            if (File.Exists(Path.Combine(_dir, "quit")) || !File.Exists(_job)) return true;
+            var own = File.GetLastWriteTimeUtc(_job);
+            if (own != _jobTime)
+            {
+                if (File.ReadAllText(_job).Contains("\tforce")) return true;
+                _jobTime = own;
+            }
+            return Directory.GetFiles(_dir, "*.job")
+                .Any(f => !string.Equals(f, _job, StringComparison.OrdinalIgnoreCase) && File.GetLastWriteTimeUtc(f) > _jobTime);
         }
         catch (Exception)
         {
@@ -200,6 +241,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         catch (Exception ex)
         {
             Logger.LogWarning("Cannot prepare " + outDir + ": " + ex.Message);
+            _finished = true;
             yield break;
         }
 
@@ -218,6 +260,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         if (chara == null)
         {
             WriteError(outDir, error ?? "載入卡片失敗");
+            _finished = true;
             yield break;
         }
 
@@ -269,6 +312,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         }
 
         ClearScene();
+        _finished = true;
         try
         {
             File.WriteAllText(Path.Combine(outDir, "done.txt"), count.ToString());

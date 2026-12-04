@@ -27,12 +27,15 @@ public static class OutfitRenders
 
     public static string PluginPath(string gameRoot) => Path.Combine(gameRoot, "BepInEx", "plugins", PluginFileName);
 
-    /// <summary>卡片的預覽圖資料夾（依檔案內容雜湊）。</summary>
+    /// <summary>預覽圖的畫法版本；外掛的畫法改變時加一，舊的預覽圖就會重畫。</summary>
+    private const int RenderVersion = 2;
+
+    /// <summary>卡片的預覽圖資料夾（依檔案內容雜湊和畫法版本）。</summary>
     public static string OutputDir(string cardPath)
     {
         using var fs = new FileStream(cardPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var hash = Convert.ToHexString(SHA256.HashData(fs))[..32];
-        return Path.Combine(CacheDir, hash);
+        return Path.Combine(CacheDir, $"{hash}-{RenderVersion}");
     }
 
     /// <summary>已經畫好的預覽圖（服裝編號 → 圖）；還沒畫完的服裝不在裡面。</summary>

@@ -31,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.5.0";
+    public const string Version = "1.6.0";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -48,13 +48,24 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
     /// <summary>等工作時和畫圖時的畫格率上限。</summary>
     private const int IdleFrameRate = 5;
-    private const int BusyFrameRate = 60;
+    private const int BusyFrameRate = 120;
+
+    /// <summary>換好服裝後等頭髮、裙子晃完的遊戲時間（秒）。</summary>
+    private const float SettleTime = 0.8f;
+
+    /// <summary>
+    /// 等晃完時遊戲時間走快的倍數：物理模擬跑的量一樣，實際只要三分之一的時間。
+    /// DynamicBone 每個畫格最多模擬 3 步，畫格率夠高時不會漏掉。
+    /// </summary>
+    private const float SettleSpeed = 3f;
 
     private readonly DateTime _started = DateTime.UtcNow;
 
     private string _dir;
     private DateTime _lastStatus = DateTime.MinValue;
     private string _state = "loading";
+    private bool _settling;
+    private bool _cleanupHooked;
 
     private void Awake()
     {
@@ -66,6 +77,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         TryDelete(Path.Combine(_dir, "current.txt"));
         // 在看不到的背景桌面上執行，沒有焦點也要繼續跑
         Application.runInBackground = true;
+        SkipCleanup.Active = true;
         WriteStatus(true);
         StartCoroutine(Run());
     }
@@ -73,13 +85,40 @@ public sealed class OutfitRenderer : BaseUnityPlugin
     private void Update()
     {
         if (_dir == null) return;
+        // 第一個畫格時所有外掛都載入完了
+        if (!_cleanupHooked)
+        {
+            _cleanupHooked = true;
+            SkipCleanup.Install(Logger);
+        }
         LimitFrameRate();
+        SpeedUpSettling();
         WriteStatus(false);
+    }
+
+    private void LateUpdate()
+    {
+        if (_dir != null) SpeedUpSettling();
+    }
+
+    /// <summary>遊戲會自己把時間速度改回 1，等晃完的期間每個畫格設一次。</summary>
+    private void SpeedUpSettling()
+    {
+        if (_settling) Time.timeScale = SettleSpeed;
+    }
+
+    private IEnumerator Settle()
+    {
+        _settling = true;
+        SpeedUpSettling();
+        yield return new WaitForSeconds(SettleTime);
+        _settling = false;
+        Time.timeScale = 1f;
     }
 
     /// <summary>
     /// 背景桌面上沒有垂直同步擋著，Studio 會用最快速度一直重畫看不到的畫面，把顯示卡吃滿；
-    /// 限制畫格率：等工作時只留夠檢查工作的速度，畫圖時限制在 60，載入遊戲時不限制。
+    /// 限制畫格率：等工作時只留夠檢查工作的速度，畫圖時限制在 120，載入遊戲時不限制。
     /// GraphicsSettings 等外掛也會改這兩個值，所以每個畫格檢查。
     /// </summary>
     private void LimitFrameRate()
@@ -125,7 +164,8 @@ public sealed class OutfitRenderer : BaseUnityPlugin
     {
         while (!StudioAPI.StudioLoaded) yield return null;
         // 等其他外掛在 Studio 載入後的初始化做完
-        yield return new WaitForSeconds(1f);
+        yield return WaitFrames(10);
+        SkipCleanup.Active = false;
         _state = "ready";
         WriteStatus(true);
         Logger.LogInfo("Ready, watching " + _dir);
@@ -146,7 +186,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             var job = Directory.GetFiles(_dir, "*.job").OrderByDescending(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault();
             if (job == null)
             {
-                yield return new WaitForSeconds(0.5f);
+                yield return new WaitForSeconds(0.1f);
                 continue;
             }
 
@@ -265,6 +305,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
         OCIChar chara = null;
         string error = null;
+        SkipCleanup.Active = true;
         try
         {
             Studio.Studio.Instance.InitScene(false);
@@ -278,6 +319,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         }
         if (chara == null)
         {
+            SkipCleanup.Active = false;
             WriteError(outDir, error ?? "載入卡片失敗");
             _finished = true;
             yield break;
@@ -285,7 +327,6 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
         // 等角色和外掛資料（MaterialEditor、KCOX 等）載入完成
         yield return WaitFrames(10);
-        yield return new WaitForSeconds(1f);
 
         int count = chara.charInfo.chaFile.coordinate.Length;
         for (int i = 0; i < count; i++)
@@ -293,6 +334,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             if (File.Exists(OutfitFile(outDir, i))) continue;
             if (Interrupted())
             {
+                SkipCleanup.Active = false;
                 ClearScene();
                 yield break;
             }
@@ -314,7 +356,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             chara.SetShoesType(parts.Length > 8 && parts[8].id != 0 ? 1 : 0);
             // MaterialEditor 等外掛換完服裝後會再等幾個畫格才套用
             yield return WaitFrames(5);
-            yield return new WaitForSeconds(0.8f);
+            yield return Settle();
             yield return new WaitForEndOfFrame();
 
             try
@@ -330,6 +372,8 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             }
         }
 
+        // 清場景時照常清掉這張卡用過的資源
+        SkipCleanup.Active = false;
         ClearScene();
         _finished = true;
         try
@@ -410,9 +454,14 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             tex.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
             tex.Apply();
 
-            var area = ContentArea(tex);
+            var pixels = tex.GetPixels32();
+            var area = ContentArea(pixels, Size, Size);
             cropped = new Texture2D(area.width, area.height, TextureFormat.RGB24, false);
-            cropped.SetPixels(tex.GetPixels(area.x, area.y, area.width, area.height));
+            // 直接從讀出來的像素切，不用 GetPixels 另外配一大塊浮點顏色
+            var part = new Color32[area.width * area.height];
+            for (int y = 0; y < area.height; y++)
+                Array.Copy(pixels, (area.y + y) * Size + area.x, part, y * area.width, area.width);
+            cropped.SetPixels32(part);
             cropped.Apply();
             return cropped.EncodeToPNG();
         }
@@ -437,10 +486,8 @@ public sealed class OutfitRenderer : BaseUnityPlugin
     /// 畫面上實際有東西的範圍（和角落的背景色不同的像素），四周留一點邊；整張都是背景時傳回整張。
     /// 背景色取角落的像素，不受 Studio 調色等後製效果影響。
     /// </summary>
-    private static Area ContentArea(Texture2D tex)
+    private static Area ContentArea(Color32[] pixels, int w, int h)
     {
-        int w = tex.width, h = tex.height;
-        var pixels = tex.GetPixels32();
         var bg = pixels[0];
         int minX = w, minY = h, maxX = -1, maxY = -1;
         for (int y = 0; y < h; y++)

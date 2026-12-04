@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,6 +12,10 @@
     <!-- ThemeMode（跟隨系統深色 / 淺色）在 .NET 10 仍標為實驗性 -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="KK_CardManager.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- 產生服裝預覽用的 CharaStudio 外掛，由 KK_CardManager.Renderer 專案建置後複製過來 -->

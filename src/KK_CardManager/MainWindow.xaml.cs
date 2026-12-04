@@ -121,6 +121,8 @@ public partial class MainWindow : Window
     {
         SaveWindowPlacement();
         SaveSettings();
+        // 產生預覽用的 CharaStudio 不用等閒置逾時，跟著關閉
+        OutfitRenders.Quit();
     }
 
     private void SaveSettings()
@@ -1559,9 +1561,9 @@ public partial class MainWindow : Window
         StatusText.Text = "讀取服裝中…";
         try
         {
-            var outfits = await Task.Run(() => OutfitWindow.Load(path, gameRoot));
+            var data = await Task.Run(() => OutfitWindow.Load(path, gameRoot));
             UpdateStatus();
-            new OutfitWindow(card.DisplayName, outfits) { Owner = this }.Show();
+            new OutfitWindow(card.DisplayName, path, gameRoot, data) { Owner = this }.Show();
         }
         catch (Exception ex)
         {

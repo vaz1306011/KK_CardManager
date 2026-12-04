@@ -33,6 +33,7 @@ Koikatsu 角色卡 / 場景卡的獨立管理工具，直接管理遊戲 `UserDa
   - 修改檔案名稱（F2）：卡片所有位置的硬連結一起改名
   - 修改角色名稱：直接改寫卡片裡的姓名
   - 檢視服裝：列出角色每套服裝用到的衣服名稱和遊戲選單裡的縮圖（原版和模組的衣服都有），方便認出哪套是哪種服裝
+    - 「用遊戲產生預覽」會在背景啟動 CharaStudio，畫出每套服裝在遊戲裡實際的樣子（卡片的顏色、MaterialEditor 等外掛都會套用）。第一次使用會把 `KK_CardManager.Renderer.dll` 裝到遊戲的 `BepInEx\plugins`，這個外掛只有 KK_CardManager 啟動 CharaStudio 時才會動作；CharaStudio 閒置 15 分鐘或關閉 KK_CardManager 時會自動關閉
   - 前往 / 編輯網站
 - 網站：角色卡依檔名自動對應，例如 `KK_014000.png` 對應 bepis db、`125552181_p4.png` 對應 pixiv，也可以手動設定或清除
   - 網址存在檔案的 NTFS 替代資料流裡，不會改動卡片內容，改名、搬動、硬連結都會跟著走

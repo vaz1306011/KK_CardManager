@@ -35,6 +35,7 @@ The folder structure itself is the tag data. There is no separate database, so t
   - Rename the file (F2): every hard link of the card is renamed together
   - Change the character name: rewrites the name stored in the card
   - View outfits: lists the clothes of each outfit with their names and the thumbnails from the in-game menu (both base game and mod clothes), so you can tell which outfit is which
+    - "Render with the game" starts CharaStudio in the background and renders how each outfit really looks in game (the card's colors, MaterialEditor and other plugins are applied). The first time, `KK_CardManager.Renderer.dll` is installed into the game's `BepInEx\plugins`; it only does anything when KK_CardManager starts CharaStudio. CharaStudio closes itself after 15 minutes idle or when KK_CardManager closes
   - Open / edit its website
 - Websites of character cards are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
   - The URL is stored in an NTFS alternate data stream of the file, so the card content isn't changed and the URL follows the card through renames, moves and hard links

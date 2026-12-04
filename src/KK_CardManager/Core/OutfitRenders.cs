@@ -1,0 +1,156 @@
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Windows.Media.Imaging;
+
+namespace KK_CardManager.Core;
+
+/// <summary>
+/// 用遊戲本身（CharaStudio + KK_CardManager.Renderer 外掛）畫服裝預覽。
+/// 外掛和這邊透過工作資料夾溝通（格式見外掛的 OutfitRenderer），畫好的圖依卡片內容的雜湊存起來，
+/// 卡片改名、搬動、硬連結都能共用，卡片內容變了就要重畫。
+/// </summary>
+public static class OutfitRenders
+{
+    public const string PluginFileName = "KK_CardManager.Renderer.dll";
+    private const string ResourceName = "KK_CardManager.Resources.KK_CardManager.Renderer.dll";
+
+    private static string BaseDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KK_CardManager");
+
+    /// <summary>和外掛溝通的工作資料夾。</summary>
+    public static string QueueDir => Path.Combine(BaseDir, "render-queue");
+
+    private static string CacheDir => Path.Combine(BaseDir, "outfit-renders");
+
+    public static string PluginPath(string gameRoot) => Path.Combine(gameRoot, "BepInEx", "plugins", PluginFileName);
+
+    /// <summary>卡片的預覽圖資料夾（依檔案內容雜湊）。</summary>
+    public static string OutputDir(string cardPath)
+    {
+        using var fs = new FileStream(cardPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var hash = Convert.ToHexString(SHA256.HashData(fs))[..32];
+        return Path.Combine(CacheDir, hash);
+    }
+
+    /// <summary>已經畫好的預覽圖（服裝編號 → 圖）；還沒畫完的服裝不在裡面。</summary>
+    public static Dictionary<int, BitmapSource> LoadImages(string outDir)
+    {
+        var result = new Dictionary<int, BitmapSource>();
+        if (!Directory.Exists(outDir)) return result;
+        foreach (var file in Directory.EnumerateFiles(outDir, "*.png"))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(file), out int i)) continue;
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                bmp.UriSource = new Uri(file);
+                bmp.EndInit();
+                bmp.Freeze();
+                result[i] = bmp;
+            }
+            catch (Exception)
+            {
+                // 可能還在寫入，下次再讀
+            }
+        }
+        return result;
+    }
+
+    public static bool IsDone(string outDir) => File.Exists(Path.Combine(outDir, "done.txt"));
+
+    public static string? Error(string outDir)
+    {
+        var file = Path.Combine(outDir, "error.txt");
+        try
+        {
+            return File.Exists(file) ? File.ReadAllText(file) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>外掛的狀態：null 表示沒在執行，否則是 loading / ready / busy。</summary>
+    public static string? Status()
+    {
+        try
+        {
+            var lines = File.ReadAllLines(Path.Combine(QueueDir, "status.txt"));
+            if (lines.Length < 2 || !long.TryParse(lines[1], out long ticks)) return null;
+            // 外掛每兩秒更新一次；遊戲剛啟動、讀模組時可能卡住比較久
+            var age = DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc);
+            return age < TimeSpan.FromSeconds(lines[0] == "loading" ? 120 : 20) ? lines[0] : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>外掛是否已裝好且是這個版本。</summary>
+    public static bool IsPluginInstalled(string gameRoot)
+    {
+        var path = PluginPath(gameRoot);
+        return File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(EmbeddedPlugin());
+    }
+
+    /// <summary>把內嵌的外掛複製到遊戲的 BepInEx\plugins。</summary>
+    public static void InstallPlugin(string gameRoot)
+    {
+        var dir = Path.Combine(gameRoot, "BepInEx", "plugins");
+        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException($"找不到 BepInEx 外掛資料夾：{dir}");
+        File.WriteAllBytes(PluginPath(gameRoot), EmbeddedPlugin());
+    }
+
+    private static byte[] EmbeddedPlugin()
+    {
+        using var s = typeof(OutfitRenders).Assembly.GetManifestResourceStream(ResourceName)
+                      ?? throw new InvalidOperationException("找不到內嵌的預覽外掛");
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    /// <summary>啟動 CharaStudio，讓外掛開始等工作。</summary>
+    public static void StartStudio(string gameRoot)
+    {
+        var exe = Path.Combine(gameRoot, "CharaStudio.exe");
+        if (!File.Exists(exe)) throw new FileNotFoundException($"找不到 CharaStudio：{exe}");
+        Directory.CreateDirectory(QueueDir);
+        File.Delete(Path.Combine(QueueDir, "quit"));
+        // 先寫一份 loading 狀態，避免啟動期間被當成沒在執行而重複啟動
+        File.WriteAllText(Path.Combine(QueueDir, "status.txt"), "loading\n" + DateTime.UtcNow.Ticks);
+        var psi = new ProcessStartInfo(exe) { WorkingDirectory = gameRoot, UseShellExecute = false };
+        psi.ArgumentList.Add("--kkcm-render");
+        psi.ArgumentList.Add(QueueDir);
+        Process.Start(psi);
+    }
+
+    /// <summary>請外掛畫這張卡；先清掉舊的結果。</summary>
+    public static void Enqueue(string cardPath, string outDir)
+    {
+        Directory.CreateDirectory(QueueDir);
+        if (Directory.Exists(outDir))
+            foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
+        var temp = Path.Combine(QueueDir, Guid.NewGuid().ToString("N") + ".tmp");
+        File.WriteAllText(temp, $"{cardPath}\t{outDir}\n");
+        File.Move(temp, Path.ChangeExtension(temp, ".job"));
+    }
+
+    /// <summary>請外掛關閉遊戲。</summary>
+    public static void Quit()
+    {
+        try
+        {
+            if (Status() != null) File.WriteAllText(Path.Combine(QueueDir, "quit"), "");
+        }
+        catch (Exception)
+        {
+        }
+    }
+}

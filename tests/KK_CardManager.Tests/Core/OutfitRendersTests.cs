@@ -13,6 +13,7 @@ public sealed class OutfitRendersTests : IDisposable
     public void Dispose() => _tmp.Dispose();
 
     private string Plugins => _tmp[@"game\BepInEx\plugins"];
+    private string Patchers => _tmp[@"game\BepInEx\patchers"];
 
     [Fact]
     public void 沒有BepInEx時不安裝()
@@ -33,6 +34,18 @@ public sealed class OutfitRendersTests : IDisposable
         OutfitRenders.InstallPlugin(_tmp["game"]);
         Assert.True(OutfitRenders.IsPluginInstalled(_tmp["game"]));
         Assert.Equal([OutfitRenders.PluginFileName], Directory.GetFiles(Plugins).Select(Path.GetFileName));
+        Assert.Equal([OutfitRenders.PatcherFileName], Directory.GetFiles(Patchers).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void 只缺patcher時也算沒裝好()
+    {
+        Directory.CreateDirectory(Plugins);
+        OutfitRenders.InstallPlugin(_tmp["game"]);
+        File.Delete(OutfitRenders.PatcherPath(_tmp["game"]));
+        Assert.False(OutfitRenders.IsPluginInstalled(_tmp["game"]));
+        OutfitRenders.InstallPlugin(_tmp["game"]);
+        Assert.True(OutfitRenders.IsPluginInstalled(_tmp["game"]));
     }
 
     [Fact]

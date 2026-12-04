@@ -8,14 +8,16 @@ using System.Windows.Media.Imaging;
 namespace KK_CardManager.Core;
 
 /// <summary>
-/// 用遊戲本身（CharaStudio + KK_CardManager.Renderer 外掛）畫服裝預覽。
+/// 用遊戲本身（CharaStudio + KK_CardManager.Renderer 外掛）畫服裝預覽；
+/// 另外裝一個 BepInEx patcher（KK_CardManager.RenderPatcher），畫預覽時不載入用不到的外掛。
 /// 外掛和這邊透過工作資料夾溝通（格式見外掛的 OutfitRenderer），畫好的圖依卡片內容的雜湊存起來，
 /// 卡片改名、搬動、硬連結都能共用，卡片內容變了就要重畫。
 /// </summary>
 public static class OutfitRenders
 {
     public const string PluginFileName = "KK_CardManager.Renderer.dll";
-    private const string ResourceName = "KK_CardManager.Resources.KK_CardManager.Renderer.dll";
+    public const string PatcherFileName = "KK_CardManager.RenderPatcher.dll";
+    private const string ResourcePrefix = "KK_CardManager.Resources.";
 
     private static string BaseDir => AppPaths.LocalData;
 
@@ -25,6 +27,8 @@ public static class OutfitRenders
     private static string CacheDir => Path.Combine(BaseDir, "outfit-renders");
 
     public static string PluginPath(string gameRoot) => Path.Combine(gameRoot, "BepInEx", "plugins", PluginFileName);
+
+    public static string PatcherPath(string gameRoot) => Path.Combine(gameRoot, "BepInEx", "patchers", PatcherFileName);
 
     /// <summary>預覽圖的畫法版本；外掛的畫法改變時加一，舊的預覽圖就會重畫。</summary>
     private const int RenderVersion = 2;
@@ -119,29 +123,37 @@ public static class OutfitRenders
         }
     }
 
-    /// <summary>外掛是否已裝好且是這個版本。</summary>
-    public static bool IsPluginInstalled(string gameRoot)
-    {
-        var path = PluginPath(gameRoot);
-        return File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(EmbeddedPlugin());
-    }
+    /// <summary>外掛和 patcher 是否都已裝好且是這個版本。</summary>
+    public static bool IsPluginInstalled(string gameRoot) =>
+        IsInstalled(PluginPath(gameRoot), PluginFileName) && IsInstalled(PatcherPath(gameRoot), PatcherFileName);
 
-    /// <summary>
-    /// 把內嵌的外掛複製到遊戲的 BepInEx\plugins。遊戲開著時舊的 dll 被載入、不能覆寫，
-    /// 先把它改名（.old，BepInEx 不會載入）再放新的，下次開遊戲就是新版；改名的舊檔之後再刪。
-    /// </summary>
+    /// <summary>把內嵌的外掛複製到遊戲的 BepInEx\plugins、patcher 複製到 BepInEx\patchers。</summary>
     public static void InstallPlugin(string gameRoot)
     {
-        var dir = Path.Combine(gameRoot, "BepInEx", "plugins");
-        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException($"找不到 BepInEx 外掛資料夾：{dir}");
-        var path = PluginPath(gameRoot);
-        foreach (var old in Directory.GetFiles(dir, PluginFileName + ".*.old"))
+        var plugins = Path.Combine(gameRoot, "BepInEx", "plugins");
+        if (!Directory.Exists(plugins)) throw new DirectoryNotFoundException($"找不到 BepInEx 外掛資料夾：{plugins}");
+        Install(PluginPath(gameRoot), PluginFileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(PatcherPath(gameRoot))!);
+        Install(PatcherPath(gameRoot), PatcherFileName);
+    }
+
+    private static bool IsInstalled(string path, string fileName) =>
+        File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(Embedded(fileName));
+
+    /// <summary>
+    /// 安裝一個內嵌的 dll，已經是這個版本就不動。遊戲開著時舊的 dll 被載入、不能覆寫，
+    /// 先把它改名（.old，BepInEx 不會載入）再放新的，下次開遊戲就是新版；改名的舊檔之後再刪。
+    /// </summary>
+    private static void Install(string path, string fileName)
+    {
+        foreach (var old in Directory.GetFiles(Path.GetDirectoryName(path)!, fileName + ".*.old"))
         {
             try { File.Delete(old); }
             catch (Exception) { }
         }
+        if (IsInstalled(path, fileName)) return;
         var temp = path + ".tmp";
-        File.WriteAllBytes(temp, EmbeddedPlugin());
+        File.WriteAllBytes(temp, Embedded(fileName));
         if (File.Exists(path))
         {
             try
@@ -160,10 +172,10 @@ public static class OutfitRenders
         File.Move(temp, path);
     }
 
-    private static byte[] EmbeddedPlugin()
+    private static byte[] Embedded(string fileName)
     {
-        using var s = typeof(OutfitRenders).Assembly.GetManifestResourceStream(ResourceName)
-                      ?? throw new InvalidOperationException("找不到內嵌的預覽外掛");
+        using var s = typeof(OutfitRenders).Assembly.GetManifestResourceStream(ResourcePrefix + fileName)
+                      ?? throw new InvalidOperationException("找不到內嵌的預覽外掛：" + fileName);
         using var ms = new MemoryStream();
         s.CopyTo(ms);
         return ms.ToArray();

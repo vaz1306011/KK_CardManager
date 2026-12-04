@@ -41,8 +41,11 @@ public static class OutfitRenders
         return Path.Combine(CacheDir, $"{hash}-{RenderVersion}");
     }
 
-    /// <summary>已經畫好的預覽圖（服裝編號 → 圖）；還沒畫完的服裝不在裡面。</summary>
-    public static Dictionary<int, BitmapSource> LoadImages(string outDir)
+    /// <summary>
+    /// 已經畫好的預覽圖（服裝編號 → 圖）；還沒畫完的服裝不在裡面。
+    /// 重複讀同一張卡時傳 <paramref name="loaded"/>，沒改過的檔案直接用上次讀的圖。
+    /// </summary>
+    public static Dictionary<int, BitmapSource> LoadImages(string outDir, Dictionary<string, (DateTime Time, BitmapSource Image)>? loaded = null)
     {
         var result = new Dictionary<int, BitmapSource>();
         if (!Directory.Exists(outDir)) return result;
@@ -51,6 +54,12 @@ public static class OutfitRenders
             if (!int.TryParse(Path.GetFileNameWithoutExtension(file), out int i)) continue;
             try
             {
+                var time = File.GetLastWriteTimeUtc(file);
+                if (loaded != null && loaded.TryGetValue(file, out var old) && old.Time == time)
+                {
+                    result[i] = old.Image;
+                    continue;
+                }
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
@@ -59,6 +68,7 @@ public static class OutfitRenders
                 bmp.EndInit();
                 bmp.Freeze();
                 result[i] = bmp;
+                if (loaded != null) loaded[file] = (time, bmp);
             }
             catch (Exception)
             {

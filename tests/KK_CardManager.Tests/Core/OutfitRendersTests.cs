@@ -1,5 +1,7 @@
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using KK_CardManager.Core;
 using KK_CardManager.Tests.TestUtil;
 
@@ -14,6 +16,30 @@ public sealed class OutfitRendersTests : IDisposable
 
     private string Plugins => _tmp[@"game\BepInEx\plugins"];
     private string Patchers => _tmp[@"game\BepInEx\patchers"];
+
+    [Fact]
+    public void 重複讀預覽圖時只重讀改過的檔案()
+    {
+        var dir = Directory.CreateDirectory(_tmp["renders"]).FullName;
+        var file = Path.Combine(dir, "0.png");
+        File.WriteAllBytes(file, Png(2));
+        var loaded = new Dictionary<string, (DateTime Time, BitmapSource Image)>();
+        var first = OutfitRenders.LoadImages(dir, loaded)[0];
+        Assert.Same(first, OutfitRenders.LoadImages(dir, loaded)[0]);
+
+        File.WriteAllBytes(file, Png(3));
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+        Assert.Equal(3, OutfitRenders.LoadImages(dir, loaded)[0].PixelWidth);
+    }
+
+    private static byte[] Png(int size)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, new byte[size * size * 4], size * 4)));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
+    }
 
     [Fact]
     public void 沒有BepInEx時不安裝()

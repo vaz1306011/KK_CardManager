@@ -127,7 +127,12 @@ public partial class OutfitWindow : Window
         DialogWindow.HideMinMaxButtons(this);
         _gameRoot = gameRoot;
         _timer.Tick += (_, _) => UpdateRender();
-        Closing += (_, e) => e.Cancel = !ConfirmClose();
+        Closing += async (_, e) =>
+        {
+            if (!HasPendingOrder) return;
+            e.Cancel = true;
+            if (await ConfirmCloseAsync()) Close();
+        };
         // 關掉這個視窗時背景的 CharaStudio 繼續開著，下次打開不用再等它載入；
         // 只有關掉「遊戲預覽」開關或結束 KK_CardManager 時才關閉
         Closed += (_, _) => _timer.Stop();
@@ -153,7 +158,11 @@ public partial class OutfitWindow : Window
     public async Task ShowCard(string cardName, string cardPath)
     {
         if (cardPath == _cardPath) return;
-        ConfirmPendingOrder(canCancel: false);
+        if (!_writingOrder && CurrentPending() is { } pending)
+        {
+            ResetOrder();
+            _ = AskPending(pending);
+        }
         int version = ++_loadVersion;
         _cardName = cardName;
         _cardPath = cardPath;
@@ -423,32 +432,41 @@ public partial class OutfitWindow : Window
         UpdateOrder();
     }
 
+    /// <summary>還沒套用的服裝順序：哪張卡、新順序（order[新位置] = 原本的服裝編號），以及給使用者看的說明。</summary>
+    private sealed record PendingOrder(string CardName, string CardPath, string? OutDir, IReadOnlyList<int> Order, string Summary);
+
+    /// <summary>目前調整過但還沒寫入的順序；沒改過時是 null。</summary>
+    private PendingOrder? CurrentPending() =>
+        IsReordered && _cardPath != null && _cardName != null
+            ? new PendingOrder(_cardName, _cardPath, _outDir, _outfits.Select(o => o.Index).ToList(), OrderSummary())
+            : null;
+
+    /// <summary>服裝順序改過但還沒寫入卡片（關閉前要先問）。</summary>
+    public bool HasPendingOrder => !_closeConfirmed && CurrentPending() != null;
+
     private async void ApplyOrder_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsReordered || _cardPath == null || _cardName == null) return;
-        if (ApplyMessage("要把新的服裝順序寫入卡片嗎？") is not var (msg, warn)) return;
-        if (Dialog.Show(this, msg, Title, MessageBoxButton.OKCancel, warn ? MessageBoxImage.Warning : MessageBoxImage.Question)
+        if (CurrentPending() is not { } pending || ApplyMessage(pending, "要把新的服裝順序寫入卡片嗎？") is not var (msg, warn)) return;
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.OKCancel, warn ? MessageBoxImage.Warning : MessageBoxImage.Question)
             != MessageBoxResult.OK) return;
-        var (name, path) = (_cardName, _cardPath);
-        if (!WriteOrder()) return;
-        _cardPath = null;
-        await ShowCard(name, path);
+        // 確認視窗開著時還能操作，以確認時看到的內容為準
+        await WriteAndReload(pending);
     }
 
     /// <summary>確認寫入的訊息；卡片讀不到時顯示錯誤並傳回 null。warn 表示有不認得的外掛。</summary>
-    private (string Message, bool Warn)? ApplyMessage(string question)
+    private (string Message, bool Warn)? ApplyMessage(PendingOrder pending, string question)
     {
         string[] unknown;
         try
         {
-            unknown = OutfitReorder.UnknownPlugins(File.ReadAllBytes(_cardPath!)).ToArray();
+            unknown = OutfitReorder.UnknownPlugins(File.ReadAllBytes(pending.CardPath)).ToArray();
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "無法讀取卡片：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "無法讀取卡片：" + ex.Message, Title, MessageBoxImage.Warning);
             return null;
         }
-        var msg = question + "\n\n" + OrderSummary() +
+        var msg = question + "\n\n" + pending.Summary +
                   "\n\n會直接改寫卡片檔案（作者、作品等所有位置的連結一起更新）。每套服裝連同飾品、妝容，以及 MoreAccessories、" +
                   "MaterialEditor、KCOX、ABMX 等外掛依服裝存的設定都會一起搬；寫入前會先確認換回原本的順序會得到和現在完全相同的檔案。";
         if (unknown.Length > 0)
@@ -461,20 +479,19 @@ public partial class OutfitWindow : Window
         .Select((o, i) => (o, i)).Where(x => x.o.Index != x.i)
         .Select(x => $"{x.i + 1}. {SlotName(x.i, x.o)} ← 原本第 {x.o.Index + 1} 套「{x.o.Name}」"));
 
-    /// <summary>把目前的順序寫入卡片並清掉暫時的順序；失敗時顯示錯誤並傳回 false。</summary>
-    private bool WriteOrder()
+    /// <summary>把順序寫入卡片；失敗時顯示錯誤並傳回 false。</summary>
+    private bool Write(PendingOrder pending)
     {
-        if (_cardPath == null || ApplyOrder == null) return false;
-        var order = _outfits.Select(o => o.Index).ToList();
+        if (ApplyOrder == null) return false;
         // 主視窗更新清單時可能觸發選取變更而再切換卡片，寫入中不要再問一次（否則同一個順序會套用兩次）
         _writingOrder = true;
         try
         {
-            ApplyOrder(_cardPath, order);
+            ApplyOrder(pending.CardPath, pending.Order);
         }
         catch (Exception ex)
         {
-            Dialog.Show(this, "寫入失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, $"「{pending.CardName}」的服裝順序寫入失敗：" + ex.Message, Title, MessageBoxImage.Warning);
             return false;
         }
         finally
@@ -482,49 +499,68 @@ public partial class OutfitWindow : Window
             _writingOrder = false;
         }
         // 畫好的預覽圖照新順序搬過去，不用重畫
-        if (_outDir != null)
+        if (pending.OutDir != null)
         {
             try
             {
-                OutfitRenders.CopyReordered(_outDir, OutfitRenders.OutputDir(_cardPath), order);
+                OutfitRenders.CopyReordered(pending.OutDir, OutfitRenders.OutputDir(pending.CardPath), pending.Order);
             }
             catch (Exception)
             {
                 // 沒有就之後再畫
             }
         }
-        ResetOrder();
         return true;
     }
 
-    /// <summary>關閉視窗（或主程式）前確認還沒套用的順序；傳回 false 表示使用者要留下來。只問一次。</summary>
-    public bool ConfirmClose()
+    /// <summary>寫入後，視窗還在顯示那張卡就重新讀取（清掉暫時的順序）。</summary>
+    private async Task WriteAndReload(PendingOrder pending)
     {
-        if (_closeConfirmed) return true;
-        _closeConfirmed = ConfirmPendingOrder(canCancel: true);
-        return _closeConfirmed;
+        if (!Write(pending) || _cardPath != pending.CardPath) return;
+        ResetOrder();
+        _cardPath = null;
+        await ShowCard(pending.CardName, pending.CardPath);
     }
 
+    /// <summary>
+    /// 切換到別張卡時，上一張改過但還沒套用的順序：視窗先換過去，再問要不要寫入（確認視窗開著時主視窗還能繼續操作）。
+    /// </summary>
+    private async Task AskPending(PendingOrder pending)
+    {
+        if (ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is not var (msg, warn)) return;
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNo, warn ? MessageBoxImage.Warning : MessageBoxImage.Question)
+            == MessageBoxResult.Yes)
+            await WriteAndReload(pending);
+    }
+
+    private Task<bool>? _confirmingClose;
     private bool _closeConfirmed;
 
     /// <summary>
-    /// 切換卡片或關閉視窗前，順序改過但還沒套用時詢問要不要寫入；傳回是否可以繼續。
-    /// 切換卡片時主視窗已經選了別張，只能選寫入或放棄。
+    /// 關閉視窗（或主程式）前確認還沒套用的順序：寫入、不寫入，或取消（傳回 false，留在視窗）。
+    /// 同時被要求好幾次時只問一次；確認過之後不再問。
     /// </summary>
-    private bool ConfirmPendingOrder(bool canCancel)
+    public Task<bool> ConfirmCloseAsync() => _confirmingClose ??= ConfirmClose();
+
+    private async Task<bool> ConfirmClose()
     {
-        if (_writingOrder || !IsReordered || _cardName == null) return true;
-        if (ApplyMessage($"「{_cardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is not var (msg, warn))
+        try
         {
-            ResetOrder();
+            if (HasPendingOrder && CurrentPending() is { } pending
+                && ApplyMessage(pending, $"「{pending.CardName}」的服裝順序改過但還沒套用，要寫入卡片嗎？") is var (msg, warn))
+            {
+                var r = await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.YesNoCancel,
+                    warn ? MessageBoxImage.Warning : MessageBoxImage.Question);
+                if (r == MessageBoxResult.Cancel) return false;
+                if (r == MessageBoxResult.Yes && !Write(CurrentPending() ?? pending)) return false;
+            }
+            _closeConfirmed = true;
             return true;
         }
-        var r = Dialog.Show(this, msg, Title, canCancel ? MessageBoxButton.YesNoCancel : MessageBoxButton.YesNo,
-            warn ? MessageBoxImage.Warning : MessageBoxImage.Question);
-        if (r == MessageBoxResult.Cancel) return false;
-        if (r == MessageBoxResult.Yes) return WriteOrder() || !canCancel;
-        ResetOrder();
-        return true;
+        finally
+        {
+            _confirmingClose = null;
+        }
     }
 
     #endregion

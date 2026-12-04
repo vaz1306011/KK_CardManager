@@ -117,12 +117,13 @@ public partial class MainWindow : Window
         if (!Directory.Exists(UserData)) ChooseGameRoot();
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         // 服裝視窗有還沒套用的服裝順序時先問；主視窗關閉時擁有的視窗沒辦法自己取消關閉
-        if (_outfitWindow?.ConfirmClose() == false)
+        if (_outfitWindow is { HasPendingOrder: true } outfitWindow)
         {
             e.Cancel = true;
+            if (await outfitWindow.ConfirmCloseAsync()) Close();
             return;
         }
         SaveWindowPlacement();

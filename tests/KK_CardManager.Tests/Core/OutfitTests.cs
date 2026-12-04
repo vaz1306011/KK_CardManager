@@ -23,6 +23,7 @@ public sealed class OutfitTests : IDisposable
         var outfits = CardOutfits.Read(path);
 
         Assert.Equal(["校服（校內）", "校服（放學）", "運動服", "泳裝", "社團", "便服", "過夜"], outfits.Select(o => o.Name));
+        Assert.All(outfits, o => Assert.True(o.FixedName));
         Assert.Equal(Enumerable.Range(1, 7), outfits.Select(o => o.Parts[0].Id));
         Assert.Equal(["上衣", "下身", "內衣", "內褲", "手套", "褲襪", "襪子", "室內鞋", "室外鞋"], outfits[0].Parts.Select(p => p.SlotName));
         Assert.Equal(105, outfits[0].Parts[0].Category);
@@ -51,6 +52,7 @@ public sealed class OutfitTests : IDisposable
         var outfits = CardOutfits.Read(_tmp.Write("a.png", FakeCard.Chara("春野", "櫻", coordinate: coordinate, ext: ext)));
 
         Assert.Equal("女僕裝", outfits[7].Name);
+        Assert.False(outfits[7].FixedName, "MoreOutfits 的名稱屬於服裝，重排時要跟著服裝走");
         Assert.Equal("額外服裝 2", outfits[8].Name);
     }
 

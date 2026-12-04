@@ -355,8 +355,11 @@ public partial class OutfitWindow : Window
 
     #region 調整順序
 
+    /// <summary>目前顯示的順序。</summary>
+    internal IReadOnlyList<OutfitView> Outfits => _outfits;
+
     /// <summary>順序有沒有改過。</summary>
-    private bool IsReordered => _outfits.Select((o, i) => o.Index != i).Any(x => x);
+    internal bool IsReordered => _outfits.Select((o, i) => o.Index != i).Any(x => x);
 
     /// <summary>位置的名稱：KK 的校服、泳裝等是位置的名稱；MoreOutfits 多出來的服裝名稱跟著服裝走。</summary>
     private string SlotName(int position, OutfitView content)
@@ -387,7 +390,7 @@ public partial class OutfitWindow : Window
         UpdateOrder();
     }
 
-    private void Swap(OutfitView view, int to)
+    internal void Swap(OutfitView view, int to)
     {
         int from = _outfits.IndexOf(view);
         if (from < 0 || to < 0 || to >= _outfits.Count || from == to) return;

@@ -5,7 +5,8 @@ using System.Windows.Media;
 namespace KK_CardManager;
 
 /// <summary>
-/// 取代 MessageBox 的對話框，跟隨 app 的主題（深色 / 淺色）。用法和 MessageBox.Show 相同。
+/// 取代 MessageBox 的對話框，跟隨 app 的主題（深色 / 淺色）。
+/// 開著時主視窗也能操作（像獨立的視窗），需要結果的用 await 等使用者回答。
 /// </summary>
 public sealed class Dialog : Window
 {
@@ -137,7 +138,7 @@ public sealed class Dialog : Window
             b.Click += (_, _) =>
             {
                 _clicked = i;
-                DialogResult = true;
+                Close();
             };
             buttonPanel.Children.Add(b);
         }
@@ -187,7 +188,11 @@ public sealed class Dialog : Window
         _ => [("確定", MessageBoxResult.OK, true, true)],
     };
 
-    public static MessageBoxResult Show(Window owner, string message, string title,
+    /// <summary>顯示訊息就好，不等使用者關閉。</summary>
+    public static void Show(Window owner, string message, string title, MessageBoxImage image = MessageBoxImage.None) =>
+        _ = ShowAsync(owner, message, title, MessageBoxButton.OK, image);
+
+    public static async Task<MessageBoxResult> ShowAsync(Window owner, string message, string title,
         MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage image = MessageBoxImage.None)
     {
         var cancel = buttons switch
@@ -197,39 +202,41 @@ public sealed class Dialog : Window
             _ => MessageBoxResult.OK,
         };
         var list = ButtonsFor(buttons).ToList();
-        var dlg = new Dialog(message, title, list.Select(b => (b.Item1, b.Item3, b.Item4)), image) { Owner = owner };
-        dlg.ShowDialog();
+        var dlg = new Dialog(message, title, list.Select(b => (b.Item1, b.Item3, b.Item4)), image).Floating(owner);
+        await dlg.ShowAndWaitAsync();
         return dlg._clicked >= 0 ? list[dlg._clicked].Item2 : cancel;
     }
 
     /// <summary>每個選項一個按鈕，外加「取消」；傳回選到的索引，取消時是 -1。</summary>
-    public static int Choose(Window owner, string message, string title, IReadOnlyList<string> options)
+    public static async Task<int> ChooseAsync(Window owner, string message, string title, IReadOnlyList<string> options)
     {
         var buttons = options.Select(o => (o, false, false)).Append(("取消", false, true));
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question) { Owner = owner };
-        dlg.ShowDialog();
-        return dlg._clicked < options.Count ? dlg._clicked : -1;
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.Question).Floating(owner);
+        await dlg.ShowAndWaitAsync();
+        return dlg._clicked >= 0 && dlg._clicked < options.Count ? dlg._clicked : -1;
     }
 
     /// <summary>列出多個勾選框讓使用者勾選；取消時傳回 null。</summary>
-    public static bool[]? Checklist(Window owner, string message, string title, IReadOnlyList<(string Label, bool Checked)> items)
+    public static async Task<bool[]?> ChecklistAsync(Window owner, string message, string title,
+        IReadOnlyList<(string Label, bool Checked)> items)
     {
         var buttons = new[] { ("確定", true, false), ("取消", false, true) };
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, null, items) { Owner = owner };
-        dlg.ShowDialog();
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, null, items).Floating(owner);
+        await dlg.ShowAndWaitAsync();
         return dlg._clicked == 0 ? dlg._checks.Select(b => b.IsChecked == true).ToArray() : null;
     }
 
     /// <summary>讓使用者輸入一行文字；取消時傳回 null。</summary>
-    public static string? Input(Window owner, string message, string title, string initial = "") =>
-        InputFields(owner, message, title, [(null, initial)])?[0];
+    public static async Task<string?> InputAsync(Window owner, string message, string title, string initial = "") =>
+        (await InputFieldsAsync(owner, message, title, [(null, initial)]))?[0];
 
     /// <summary>讓使用者輸入多個欄位（每個欄位可加標籤）；取消時傳回 null。</summary>
-    public static string[]? InputFields(Window owner, string message, string title, IReadOnlyList<(string? Label, string Value)> fields)
+    public static async Task<string[]?> InputFieldsAsync(Window owner, string message, string title,
+        IReadOnlyList<(string? Label, string Value)> fields)
     {
         var buttons = new[] { ("確定", true, false), ("取消", false, true) };
-        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, fields) { Owner = owner };
-        dlg.ShowDialog();
+        var dlg = new Dialog(message, title, buttons, MessageBoxImage.None, fields).Floating(owner);
+        await dlg.ShowAndWaitAsync();
         return dlg._clicked == 0 ? dlg._inputs.Select(b => b.Text).ToArray() : null;
     }
 }

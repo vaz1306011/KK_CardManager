@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/KK_CardManager/KK_CardManager.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KK_CardManager.Tests/KK_CardManager.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -20,6 +20,7 @@ public partial class ModCheckWindow : Window
     {
         InitializeComponent();
         DialogWindow.HideMinMaxButtons(this);
+        Title = Card.WindowTitle("模組檢查", cards);
         _cards = cards;
         _gameRoot = gameRoot;
         List.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, (_, _) => CopySelected()));
@@ -70,7 +71,7 @@ public partial class ModCheckWindow : Window
         catch (Exception ex)
         {
             SummaryText.Text = summary;
-            Dialog.Show(this, "檢查模組失敗：" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialog.Show(this, "檢查模組失敗：" + ex.Message, Title, MessageBoxImage.Warning);
         }
         finally
         {

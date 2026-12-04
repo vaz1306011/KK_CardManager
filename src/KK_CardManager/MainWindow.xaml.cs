@@ -107,6 +107,7 @@ public partial class MainWindow : Window
         if (TreeSortBox.SelectedIndex < 0) return;
         _settings.TreeSortMode = (TreeSortMode)TreeSortBox.SelectedIndex;
         FilterNode.Sort(_filterRoots, _settings.TreeSortMode);
+        FilterTree.FindDescendant<ScrollViewer>()?.ScrollToTop();
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -555,6 +556,8 @@ public partial class MainWindow : Window
         (Section.SortKey, Section.SortDesc) = (_sortKey, _sortDesc);
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         UpdateHeaders();
+        // 換了排序原本的位置就沒意義了，回到最上面
+        CardList.FindDescendant<ScrollViewer>()?.ScrollToTop();
     }
 
     /// <summary>

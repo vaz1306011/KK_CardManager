@@ -35,7 +35,7 @@ The folder structure itself is the tag data. There is no separate database, so t
   - Rename the file (F2): every hard link of the card is renamed together
   - Change the character name: rewrites the name stored in the card
   - View outfits: lists the clothes of each outfit with their names and the thumbnails from the in-game menu (both base game and mod clothes), so you can tell which outfit is which
-    - Turning on "遊戲預覽" (game preview) starts CharaStudio on a hidden desktop and renders how each outfit really looks in game (the card's colors, MaterialEditor and other plugins are applied). The outfit window follows the card selected in the main window; while the preview is on, cards that haven't been rendered yet are rendered in the background, and rendered images are kept. The first time, `KK_CardManager.Renderer.dll` is installed into the game's `BepInEx\plugins`; it only does anything when KK_CardManager starts CharaStudio. The background CharaStudio closes when the preview is turned off or KK_CardManager exits; closing just the outfit window keeps it running so reopening doesn't have to wait for it to load
+    - Turning on "遊戲預覽" (game preview) starts CharaStudio on a hidden desktop and renders how each outfit really looks in game (the card's colors, MaterialEditor and other plugins are applied). The outfit window follows the card selected in the main window; while the preview is on, cards that haven't been rendered yet are rendered in the background, and rendered images are kept. The first time, `KK_CardManager.Renderer.dll` is installed into the game's `BepInEx\plugins`; its preview part only does anything when KK_CardManager starts CharaStudio. The background CharaStudio closes when the preview is turned off or KK_CardManager exits; closing just the outfit window keeps it running so reopening doesn't have to wait for it to load
     - When outfits are in the wrong slots (e.g. the gym clothes in the school uniform slot), reorder them with ▲▼ or "交換…" (swap) and click "套用順序" (apply order) to write the card. Each outfit moves together with its accessories and makeup, plus the per-outfit data of plugins such as MoreAccessories, MaterialEditor, KCOX and ABMX; before writing, the app checks that reordering back gives a file identical to the original. Plugin data it doesn't recognize is listed in a warning first
   - Open / edit its website
 - Websites of character cards are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
@@ -44,8 +44,12 @@ The folder structure itself is the tag data. There is no separate database, so t
 - Category settings: adding a category creates a folder with the same name in the game folder
 - Sections: female characters, male characters, scenes, coordinates (outfits)
 - Deleting a card moves all of its locations to the Recycle Bin
+- History: every action that changes cards (tags, favorites, the test folder, renaming files, changing the character name, KK / KKS conversion, outfit order, websites, deleting, importing, and renaming / deleting / favoriting items or setting their website) is recorded. Ctrl+Z undoes and Ctrl+Y redoes; "歷史紀錄…" (history) at the top lists the last 20 actions, and clicking one goes back to before it (undone actions are faded; clicking one redoes up to it). The history survives restarting the app
+  - Cards deleted, modified, added or moved outside the app (in the game or in a file manager) are found when refreshing or switching back to the app, recorded as one action, and can be undone too
+  - The game saves a card by overwriting the file, so the old content is gone afterwards. KK_CardManager therefore installs (or updates) `KK_CardManager.Renderer.dll` in the game's `BepInEx\plugins` when it starts, which backs up a card before the game overwrites or deletes it; for changes without a backup only the card's locations can be restored
+  - The content of cards before they were rewritten or deleted is kept in `%LocalAppData%\KK_CardManager\history`; above 2 GB the oldest actions are dropped
 
-Shortcuts: F5 refresh, Ctrl+F search, F2 rename file, Del delete, double-click to open the file location.
+Shortcuts: Ctrl+Z undo, Ctrl+Y redo, F5 refresh, Ctrl+F search, F2 rename file, Del delete, double-click to open the file location.
 
 ## Notes
 

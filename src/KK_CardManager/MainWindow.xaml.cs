@@ -115,6 +115,7 @@ public partial class MainWindow : Window
         SectionBox.ItemsSource = _settings.Sections;
         SectionBox.SelectedItem = Section; // 觸發載入
         if (!Directory.Exists(UserData)) ChooseGameRoot();
+        InstallGamePlugin();
     }
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -162,7 +163,14 @@ public partial class MainWindow : Window
         try
         {
             var userData = UserData;
-            lib = await Task.Run(() => Library.Load(section, userData));
+            lib = await Task.Run(() =>
+            {
+                var l = Library.Load(section, userData);
+                // 在程式外（遊戲裡、檔案總管）改過的卡記進歷史紀錄
+                try { DetectExternal(l.Root, section.Name); }
+                catch (Exception) { }
+                return l;
+            });
         }
         catch (Exception ex)
         {
@@ -836,11 +844,13 @@ public partial class MainWindow : Window
         if (_lib == null) return;
         var lib = _lib;
         var cat = CategoryOf(picker);
-        ChangeTags(cat, _pickerCards ?? SelectedCards, c =>
-        {
-            if (add) lib.AddTag(c, cat, item);
-            else lib.RemoveTag(c, cat, item);
-        }, add);
+        var cards = _pickerCards ?? SelectedCards;
+        Record($"{(add ? "加上" : "拿掉")}{cat.Name}「{item.Replace('\\', '/')}」{CountText(cards)}", cards, () =>
+            ChangeTags(cat, cards, c =>
+            {
+                if (add) lib.AddTag(c, cat, item);
+                else lib.RemoveTag(c, cat, item);
+            }, add));
     }
 
     private void Picker_Closed(TagPicker picker)
@@ -860,16 +870,19 @@ public partial class MainWindow : Window
         await win.ShowAndWaitAsync();
         if (!win.Applied || !StillCurrent(lib, ref cards)) return;
         // 先記下卡片：第一個分類設完後卡片可能離開目前的篩選、選取被清掉
-        foreach (var g in win.Result.GroupBy(r => r.Category))
+        Record("編輯 tag" + CountText(cards), cards, () =>
         {
-            var changes = g.ToList();
-            // 先加再拿，換項目時卡片不會先被放回未分類資料夾
-            ChangeTags(g.Key, cards, c =>
+            foreach (var g in win.Result.GroupBy(r => r.Category))
             {
-                foreach (var (_, item, _) in changes.Where(x => x.Add)) lib.AddTag(c, g.Key, item);
-                foreach (var (_, item, _) in changes.Where(x => !x.Add)) lib.RemoveTag(c, g.Key, item);
-            }, changes.Any(x => x.Add));
-        }
+                var changes = g.ToList();
+                // 先加再拿，換項目時卡片不會先被放回未分類資料夾
+                ChangeTags(g.Key, cards, c =>
+                {
+                    foreach (var (_, item, _) in changes.Where(x => x.Add)) lib.AddTag(c, g.Key, item);
+                    foreach (var (_, item, _) in changes.Where(x => !x.Add)) lib.RemoveTag(c, g.Key, item);
+                }, changes.Any(x => x.Add));
+            }
+        });
     }
 
     /// <summary>對每張卡做 tag 變更，再更新左側樹、選單和清單。</summary>
@@ -1067,7 +1080,9 @@ public partial class MainWindow : Window
         var sel = SelectedCards;
         if (_lib == null || sel.Count == 0) return;
         bool inTest = !sel.All(c => c.InTest);
-        ApplyToCards(sel, c => _lib.SetInTest(c, inTest));
+        var lib = _lib;
+        Record($"{(inTest ? "新增到" : "移出")}{lib.Section.InboxFolder}{CountText(sel)}", sel,
+            () => ApplyToCards(sel, c => lib.SetInTest(c, inTest)));
     }
 
     /// <summary>對每張卡執行操作，最後更新計數與清單，失敗的集中顯示。</summary>
@@ -1095,7 +1110,9 @@ public partial class MainWindow : Window
 
     private void SetCardFavorite(List<Card> cards, bool favorite)
     {
-        if (_lib != null) ApplyToCards(cards, c => _lib.SetCardFavorite(c, favorite));
+        if (_lib is not { } lib) return;
+        Record($"{(favorite ? "加入最愛" : "移除最愛")}{CountText(cards)}", cards,
+            () => ApplyToCards(cards, c => lib.SetCardFavorite(c, favorite)));
     }
 
     private FilterNode? _menuNode;
@@ -1145,7 +1162,9 @@ public partial class MainWindow : Window
 
         try
         {
-            var leftover = lib.DeleteItem(cat, item);
+            List<string> leftover = [];
+            Record($"刪除{cat.Name}「{display}」", lib.CardsInItem(cat, item), () => leftover = lib.DeleteItem(cat, item),
+                dirs: [lib.CategoryDir(cat)]);
             if (leftover.Count > 0)
                 Dialog.Show(this,
                     "資料夾裡還有其他檔案，所以保留了資料夾：\n" + string.Join("\n", leftover.Take(20)), Title);
@@ -1215,7 +1234,11 @@ public partial class MainWindow : Window
         List<string> favErrors;
         try
         {
-            (newItem, favErrors) = lib.RenameItem(cat, item, input);
+            (string, List<string>) result = default;
+            Record($"把{cat.Name}「{item.Replace('\\', '/')}」改名為「{input.Trim()}」", lib.CardsInItem(cat, item),
+                () => result = lib.RenameItem(cat, item, input), dirs: [lib.CategoryDir(cat)]);
+            (newItem, favErrors) = result;
+            if (newItem == null) return;
         }
         catch (Exception ex)
         {
@@ -1246,7 +1269,10 @@ public partial class MainWindow : Window
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
         try
         {
-            _lib.SetItemFavorite(cat, item, !_lib.IsFavoriteItem(cat.Name, item));
+            var lib = _lib;
+            bool fav = !lib.IsFavoriteItem(cat.Name, item);
+            Record($"把{cat.Name}「{item.Replace('\\', '/')}」{(fav ? "加入" : "移出")}最愛", [],
+                () => lib.SetItemFavorite(cat, item, fav), dirs: [lib.ItemFavoriteDir(cat)]);
         }
         catch (Exception ex)
         {
@@ -1279,7 +1305,8 @@ public partial class MainWindow : Window
         if (input == null || !ItemStillExists(lib, cat, item)) return;
         try
         {
-            lib.SetItemUrl(cat, item, input);
+            Record($"設定{cat.Name}「{item.Replace('\\', '/')}」的網站", [], () => lib.SetItemUrl(cat, item, input),
+                dirs: [Path.Combine(lib.CategoryDir(cat), item)]);
         }
         catch (Exception ex)
         {
@@ -1315,6 +1342,8 @@ public partial class MainWindow : Window
 
         IsEnabled = false;
         StatusText.Text = "匯入中…";
+        // 匯入和加到節點記成同一個動作
+        var rec = _history.Begin("匯入", lib.Section.Name, lib.Root).Track(lib);
         var (results, skipped) = await Task.Run(() =>
         {
             var files = paths.SelectMany(p => Directory.Exists(p)
@@ -1335,7 +1364,9 @@ public partial class MainWindow : Window
                         skip.Add($"{Path.GetFileName(f)}：不是{lib.Section.Name}的卡片");
                         continue;
                     }
-                    res.Add(lib.Import(f));
+                    var r = lib.Import(f);
+                    if (r.IsNew) rec.Created(r.Card);
+                    res.Add(r);
                 }
                 catch (Exception ex)
                 {
@@ -1345,7 +1376,11 @@ public partial class MainWindow : Window
             return (res, skip);
         });
         IsEnabled = true;
-        if (lib != _lib) return;
+        if (lib != _lib)
+        {
+            Commit(rec);
+            return;
+        }
 
         var newCards = results.Where(r => r.IsNew).Select(r => r.Card).Distinct().ToList();
         foreach (var card in newCards) _cards.Add(card);
@@ -1354,7 +1389,18 @@ public partial class MainWindow : Window
 
         // 新卡直接加到目前瀏覽的項目（或最愛卡片）裡
         var target = dropNode ?? _filter;
-        bool addedToTarget = target != null && newCards.Count > 0 && AddCardsToNode(target, newCards);
+        bool addedToTarget;
+        _recorder = rec;
+        try
+        {
+            addedToTarget = target != null && newCards.Count > 0 && AddCardsToNode(target, newCards);
+        }
+        finally
+        {
+            _recorder = null;
+            rec.Description = $"匯入 {newCards.Count} 張卡" + (newCards.Count == 1 ? $"「{newCards[0].FileName}」" : "");
+            Commit(rec);
+        }
         // 放在別的節點上時切過去，才看得到剛匯入的卡
         if (addedToTarget && target != _filter && FindNodePath(_filterRoots, target!.Key) is { } targetPath)
         {
@@ -1396,7 +1442,8 @@ public partial class MainWindow : Window
         if (!CanAddCardsToNode(node) || cards.Count == 0) return false;
         var lib = _lib!;
         if (node is { Category: { } cat, Item: { } item })
-            ChangeTags(cat, cards, c => lib.AddTag(c, cat, item), true);
+            Record($"加上{cat.Name}「{item.Replace('\\', '/')}」{CountText(cards)}", cards,
+                () => ChangeTags(cat, cards, c => lib.AddTag(c, cat, item), true));
         else
             SetCardFavorite(cards, true);
         return true;
@@ -1591,7 +1638,8 @@ public partial class MainWindow : Window
     {
         var card = _lib?.Cards.FirstOrDefault(c => c.Paths.Contains(path, StringComparer.OrdinalIgnoreCase))
                    ?? throw new InvalidOperationException("找不到這張卡片");
-        _lib!.ReorderOutfits(card, order);
+        var lib = _lib!;
+        Record($"調整服裝順序「{card.FileName}」", [card], () => lib.ReorderOutfits(card, order), content: true);
         RefreshView();
         StatusText.Text = $"已調整「{card.DisplayName}」的服裝順序";
     }
@@ -1643,21 +1691,30 @@ public partial class MainWindow : Window
         if (input == null || !StillCurrent(lib, ref cards)) return;
 
         var errors = new List<string>();
-        foreach (var c in cards)
+        string? invalid = null;
+        Record("設定網站" + CountText(cards), cards, () =>
         {
-            try
+            foreach (var c in cards)
             {
-                lib.SetCardUrl(c, input);
+                try
+                {
+                    lib.SetCardUrl(c, input);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    invalid = ex.Message;
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{c.FileName}：{ex.Message}");
+                }
             }
-            catch (InvalidOperationException ex)
-            {
-                Dialog.Show(this, ex.Message, title, MessageBoxImage.Warning);
-                return;
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"{c.FileName}：{ex.Message}");
-            }
+        });
+        if (invalid != null)
+        {
+            Dialog.Show(this, invalid, title, MessageBoxImage.Warning);
+            return;
         }
         if (errors.Count > 0)
             Dialog.Show(this, "部分卡片設定網站失敗：\n" + string.Join("\n", errors.Take(20)), title);
@@ -1792,7 +1849,8 @@ public partial class MainWindow : Window
         if (input.Trim() == Path.GetFileNameWithoutExtension(card.FileName)) return;
         try
         {
-            lib.RenameFile(card, input);
+            var old = card.FileName;
+            Record($"把「{old}」改名為「{input.Trim()}」", [card], () => lib.RenameFile(card, input));
         }
         catch (Exception ex)
         {
@@ -1822,7 +1880,7 @@ public partial class MainWindow : Window
         if (input == null || (input[0].Trim() == last && input[1].Trim() == first) || !CardStillExists(lib, card)) return;
         try
         {
-            lib.RenameChara(card, input[0], input[1]);
+            Record($"修改角色名稱「{card.FileName}」", [card], () => lib.RenameChara(card, input[0], input[1]), content: true);
         }
         catch (Exception ex)
         {
@@ -1860,11 +1918,14 @@ public partial class MainWindow : Window
         cards = cards.Where(c => c.IsSunshine != toSunshine).ToList();
 
         var errors = new List<string>();
-        foreach (var c in cards)
+        Record($"轉成 {to} 卡{CountText(cards)}", cards, () =>
         {
-            try { lib.ConvertGame(c, toSunshine); }
-            catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
-        }
+            foreach (var c in cards)
+            {
+                try { lib.ConvertGame(c, toSunshine); }
+                catch (Exception ex) { errors.Add($"{c.FileName}：{ex.Message}"); }
+            }
+        }, content: true);
         UpdateCounts();
         RefreshView();
         StatusText.Text = $"已把 {cards.Count - errors.Count} 張卡轉成 {to} 卡";
@@ -1886,18 +1947,21 @@ public partial class MainWindow : Window
         if (r != MessageBoxResult.OK || !StillCurrent(lib, ref cards)) return;
 
         var errors = new List<string>();
-        foreach (var c in cards)
+        Record("刪除" + CountText(cards), cards, () =>
         {
-            try
+            foreach (var c in cards)
             {
-                lib.Delete(c);
-                _cards.Remove(c);
+                try
+                {
+                    lib.Delete(c);
+                    _cards.Remove(c);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{c.FileName}：{ex.Message}");
+                }
             }
-            catch (Exception ex)
-            {
-                errors.Add($"{c.FileName}：{ex.Message}");
-            }
-        }
+        }, content: true);
         UpdateCounts();
         RefreshView();
         if (errors.Count > 0)
@@ -1906,7 +1970,15 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F5)
+        // 復原 / 重做；文字框裡的 Ctrl+Z 留給文字本身
+        bool ctrl = Keyboard.Modifiers == ModifierKeys.Control;
+        bool ctrlShift = Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+        if (Keyboard.FocusedElement is not TextBox && ((ctrl && e.Key is Key.Z or Key.Y) || (ctrlShift && e.Key == Key.Z)))
+        {
+            _ = ctrl && e.Key == Key.Z ? UndoAsync() : RedoAsync();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F5)
         {
             _ = LoadSectionAsync();
             e.Handled = true;
@@ -2031,6 +2103,15 @@ public partial class MainWindow : Window
         _categoryWindow = null;
         if (!dlg.Saved) return;
         SaveSettings();
+        // 類別資料夾可能搬過了，不算程式外的變更
+        if (_lib != null)
+        {
+            var root = _lib.Root;
+            await _snapshotGate.WaitAsync();
+            try { await Task.Run(() => LibrarySnapshot.Take(root).Save(SnapshotDir, root)); }
+            catch (Exception) { }
+            finally { _snapshotGate.Release(); }
+        }
         _ = LoadSectionAsync();
     }
 

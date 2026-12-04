@@ -38,8 +38,8 @@
                             </Border>
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <Button Content="▲" Width="28" Margin="0,0,4,0" Click="MoveUp_Click" ToolTip="往上移一個位置" />
-                                    <Button Content="▼" Width="28" Margin="0,0,4,0" Click="MoveDown_Click" ToolTip="往下移一個位置" />
+                                    <Button Width="28" Margin="0,0,4,0" Click="MoveUp_Click" ToolTip="往上移一個位置"><Path Data="M5,13 L5,1 M1,5 L5,1 L9,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Button>
+                                    <Button Width="28" Margin="0,0,4,0" Click="MoveDown_Click" ToolTip="往下移一個位置"><Path Data="M5,1 L5,13 M1,9 L5,13 L9,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Button>
                                     <Button Content="交換…" MinWidth="56" Click="Swap_Click" ToolTip="和另一套服裝對調位置（連同飾品）" />
                                 </StackPanel>
                                 <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />

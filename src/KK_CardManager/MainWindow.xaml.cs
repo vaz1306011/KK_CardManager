@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         var thumbSize = _settings.ThumbnailSize;
         InitializeComponent();
         CardList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Header_Click));
+        CardList.AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(CardList_MouseLeftButtonDown), true);
         CardList.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler(CardList_MouseLeftButtonUp), true);
         Columns.Columns.CollectionChanged += Columns_CollectionChanged;
         ThumbSlider.Value = thumbSize;
@@ -1397,12 +1398,39 @@ public partial class MainWindow : Window
         _pendingSelect = null;
         if ((e.OriginalSource as DependencyObject)?.FindAncestor<ListViewItem>() is not { DataContext: Card card } row) return;
         _dragStart = e.GetPosition(CardList);
-        if (e.ClickCount == 1 && row.IsSelected && CardList.SelectedItems.Count > 1 && Keyboard.Modifiers == ModifierKeys.None)
+        var mods = Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift);
+        if (mods == ModifierKeys.None)
+            _shiftBase.Clear();
+        else if (mods == ModifierKeys.Control)
+        {
+            // Ctrl 點擊會把起點移到這張，之前選的卡記下來，之後 Shift 點擊時保留
+            _shiftBase = CardList.SelectedItems.Cast<Card>().Where(c => c != card).ToHashSet();
+        }
+        else if (mods == ModifierKeys.Shift)
+        {
+            // 這段期間用其他方式取消選取的卡（鍵盤、篩選等）就不再保留
+            _shiftBase.IntersectWith(CardList.SelectedItems.Cast<Card>());
+        }
+        if (e.ClickCount == 1 && row.IsSelected && CardList.SelectedItems.Count > 1 && mods == ModifierKeys.None)
         {
             _pendingSelect = card;
             row.Focus();
             e.Handled = true;
         }
+    }
+
+    /// <summary>
+    /// Ctrl 點擊前已選的卡。WPF 的 Shift 點擊會清掉其他選取只留起點到這張的範圍，
+    /// 這裡在 Shift 點擊後把它們加回去，例如點 1、Ctrl 點 3、Shift 點 5 會選 1、3、4、5。
+    /// </summary>
+    private HashSet<Card> _shiftBase = [];
+
+    private void CardList_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != ModifierKeys.Shift) return;
+        foreach (var c in _shiftBase)
+            if (!CardList.SelectedItems.Contains(c) && _view?.Contains(c) == true)
+                CardList.SelectedItems.Add(c);
     }
 
     private void CardList_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)

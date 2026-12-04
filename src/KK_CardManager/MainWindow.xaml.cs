@@ -932,9 +932,8 @@ public partial class MainWindow : Window
     {
         if (sender is not FrameworkElement { DataContext: Card card }) return;
         _pendingSelect = null; // 保留多選，不要在放開後改成只選這張
-        // 點到已選取的多張卡之一時，一起切換
-        var cards = CardList.SelectedItems.Contains(card) ? SelectedCards : [card];
-        SetCardFavorite(cards, !card.IsFavorite);
+        // 只切換點到的這張；要一起切換多張用右鍵選單或快捷鍵
+        SetCardFavorite([card], !card.IsFavorite);
         e.Handled = true;
     }
 

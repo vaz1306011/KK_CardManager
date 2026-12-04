@@ -31,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.4.0";
+    public const string Version = "1.5.0";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -45,6 +45,10 @@ public sealed class OutfitRenderer : BaseUnityPlugin
     /// 閒置不會關閉：預覽開著時要一直待命，直到使用者關掉預覽或 KK_CardManager。
     /// </summary>
     private static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>等工作時和畫圖時的畫格率上限。</summary>
+    private const int IdleFrameRate = 5;
+    private const int BusyFrameRate = 60;
 
     private readonly DateTime _started = DateTime.UtcNow;
 
@@ -68,7 +72,21 @@ public sealed class OutfitRenderer : BaseUnityPlugin
 
     private void Update()
     {
-        if (_dir != null) WriteStatus(false);
+        if (_dir == null) return;
+        LimitFrameRate();
+        WriteStatus(false);
+    }
+
+    /// <summary>
+    /// 背景桌面上沒有垂直同步擋著，Studio 會用最快速度一直重畫看不到的畫面，把顯示卡吃滿；
+    /// 限制畫格率：等工作時只留夠檢查工作的速度，畫圖時限制在 60，載入遊戲時不限制。
+    /// GraphicsSettings 等外掛也會改這兩個值，所以每個畫格檢查。
+    /// </summary>
+    private void LimitFrameRate()
+    {
+        int fps = _state == "ready" ? IdleFrameRate : _state == "busy" ? BusyFrameRate : -1;
+        if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
+        if (Application.targetFrameRate != fps) Application.targetFrameRate = fps;
     }
 
     private void WriteStatus(bool force)
@@ -255,6 +273,7 @@ public sealed class OutfitRenderer : BaseUnityPlugin
         }
         catch (Exception ex)
         {
+            Logger.LogWarning("Load card " + cardPath + " failed: " + ex);
             error = "載入卡片失敗：" + ex.Message;
         }
         if (chara == null)

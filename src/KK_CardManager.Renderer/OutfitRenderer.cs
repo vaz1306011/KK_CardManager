@@ -31,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.7.0";
+    public const string Version = "1.7.1";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -46,8 +46,8 @@ public sealed class OutfitRenderer : BaseUnityPlugin
     /// </summary>
     private static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>等工作時和畫圖時的畫格率上限。</summary>
-    private const int IdleFrameRate = 5;
+    /// <summary>等工作時和畫圖時的畫格率上限；等工作時每 0.1 秒檢查一次，至少要每秒 10 格。</summary>
+    private const int IdleFrameRate = 10;
     private const int BusyFrameRate = 120;
 
     /// <summary>換好服裝後等頭髮、裙子晃完的遊戲時間（秒）。</summary>

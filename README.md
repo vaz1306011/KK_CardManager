@@ -67,4 +67,12 @@ Requires the .NET 10 SDK or newer.
 dotnet build -c Release
 ```
 
+To package a self-contained single exe, the same as the one on Releases (requires GNU make; the MinGW command is `mingw32-make`):
+
+```
+make publish
+```
+
+The result is `publish\KK_CardManager.exe`. Use `make publish OUT=folder` to put it somewhere else.
+
 Settings are stored in `%AppData%\KK_CardManager\settings.json`.

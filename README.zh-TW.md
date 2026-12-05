@@ -65,4 +65,12 @@ Koikatsu 角色卡 / 場景卡的獨立管理工具，直接管理遊戲 `UserDa
 dotnet build -c Release
 ```
 
+打包成和 Releases 一樣、自帶執行環境的單一 exe（需要 GNU make，MinGW 的指令是 `mingw32-make`）：
+
+```
+make publish
+```
+
+產生的檔案是 `publish\KK_CardManager.exe`，要放到別的資料夾可以用 `make publish OUT=資料夾`。
+
 設定檔存在 `%AppData%\KK_CardManager\settings.json`。

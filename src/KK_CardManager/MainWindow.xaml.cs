@@ -2024,9 +2024,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>滾輪一格捲動的距離（像素），跟一般瀏覽器差不多。</summary>
-    private const double WheelPixels = 100;
-
     /// <summary>Ctrl+滾輪一格調整縮圖大小的量（像素）。</summary>
     private const double ThumbWheelStep = 16;
 
@@ -2047,15 +2044,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var delta = -e.Delta * WheelPixels / Mouse.MouseWheelDeltaForOneLine;
-        if (Keyboard.Modifiers == ModifierKeys.Shift)
-        {
-            SmoothScroller.ScrollHorizontallyBy(sv, delta);
-            return;
-        }
-
         // 清單用 ScrollUnit="Pixel"、分類樹沒有虛擬化，兩者的捲動位置都是像素
-        SmoothScroller.ScrollBy(sv, delta);
+        SmoothScroller.ScrollByWheel(sv, e.Delta);
     }
 
     private void SectionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

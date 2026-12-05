@@ -1,6 +1,7 @@
 <Window x:Class="KK_CardManager.OutfitWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:KK_CardManager"
         Title="檢視服裝" Height="720" Width="1080" MinHeight="300" MinWidth="480"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
     <DockPanel Margin="12">
@@ -19,7 +20,7 @@
             <TextBlock x:Name="RenderStatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Opacity="0.8" />
         </DockPanel>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" local:SmoothScroller.Wheel="True">
             <ItemsControl x:Name="OutfitList" Margin="0,0,14,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>

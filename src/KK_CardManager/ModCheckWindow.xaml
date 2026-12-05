@@ -1,6 +1,7 @@
 <Window x:Class="KK_CardManager.ModCheckWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:KK_CardManager"
         Title="模組檢查" Height="560" Width="1040" MinHeight="300" MinWidth="480"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip" PreviewKeyDown="Window_PreviewKeyDown">
     <DockPanel Margin="12">
@@ -17,7 +18,7 @@
             <Button Content="關閉" MinWidth="80" IsCancel="True" Click="Close_Click" />
         </StackPanel>
 
-        <ListView x:Name="List" SelectionMode="Extended" MouseDoubleClick="List_MouseDoubleClick"
+        <ListView x:Name="List" SelectionMode="Extended" MouseDoubleClick="List_MouseDoubleClick" local:SmoothScroller.Wheel="True"
                   ToolTip="雙擊缺少的模組用 Google 搜尋">
             <ListView.ContextMenu>
                 <ContextMenu Opened="ListMenu_Opened">

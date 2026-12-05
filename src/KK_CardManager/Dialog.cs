@@ -56,6 +56,7 @@ public sealed class Dialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        SmoothScroller.SetWheel(scroll, true);
         if (inputs is { Count: > 0 })
         {
             // 有標籤時左邊放標籤、右邊放輸入框

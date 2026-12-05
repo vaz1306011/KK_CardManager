@@ -1,6 +1,7 @@
 <Window x:Class="KK_CardManager.CategoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:KK_CardManager"
         Title="類別設定" Height="500" Width="660" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
     <DockPanel Margin="12">
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" Opacity="0.85">
@@ -45,7 +46,7 @@
         </StackPanel>
 
         <DataGrid x:Name="Grid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                  CanUserSortColumns="False" SelectionMode="Single" HeadersVisibility="Column">
+                  CanUserSortColumns="False" SelectionMode="Single" HeadersVisibility="Column" local:SmoothScroller.Wheel="True">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="類別名稱" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*" />
                 <DataGridTextColumn Header="資料夾（空白 = 同名稱）" Binding="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" Width="*" />

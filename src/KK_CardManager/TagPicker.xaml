@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="KK_CardManager.TagPicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:KK_CardManager">
     <Grid>
         <ToggleButton x:Name="Toggle" Padding="12,4" MinWidth="110" HorizontalContentAlignment="Left"
                       Checked="Toggle_Checked" Unchecked="Toggle_Unchecked">
@@ -45,7 +46,7 @@
                         Click="AddButton_Click" />
                 <!-- 結果清單：緊湊的列、淡色反白加左側強調色短條，不用整列橘色 -->
                 <ListBox x:Name="List" MaxHeight="380" Margin="4" Background="Transparent" BorderThickness="0"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" local:SmoothScroller.Wheel="True"
                          MouseLeftButtonUp="List_MouseLeftButtonUp" KeyDown="List_KeyDown">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">

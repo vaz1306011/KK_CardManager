@@ -63,6 +63,7 @@ public sealed class HistoryWindow : Window
         root.Children.Add(_list);
         Content = root;
 
+        SmoothScroller.SetWheel(_list, true);
         _list.PreviewMouseLeftButtonUp += List_Click;
         _list.KeyDown += async (_, e) =>
         {

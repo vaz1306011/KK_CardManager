@@ -67,6 +67,7 @@ public sealed class OutfitView(int index, string name, bool fixedName, IReadOnly
         get => _render;
         set
         {
+            if (Equals(_render, value)) return;
             _render = value;
             OnPropertyChanged(nameof(Render));
         }
@@ -79,6 +80,7 @@ public sealed class OutfitView(int index, string name, bool fixedName, IReadOnly
         get => _renderPlaceholder;
         set
         {
+            if (Equals(_renderPlaceholder, value)) return;
             _renderPlaceholder = value;
             OnPropertyChanged(nameof(RenderPlaceholder));
         }
@@ -92,6 +94,7 @@ public sealed class OutfitView(int index, string name, bool fixedName, IReadOnly
         get => _renderVisibility;
         set
         {
+            if (Equals(_renderVisibility, value)) return;
             _renderVisibility = value;
             OnPropertyChanged(nameof(RenderVisibility));
         }
@@ -116,6 +119,8 @@ public partial class OutfitWindow : Window
     private string? _cardName;
     private string? _cardPath;
     private string? _outDir;
+    /// <summary>顯示的已經是畫完的結果；重畫時外掛會先刪掉 done.txt，在那之前不用再讀資料夾。</summary>
+    private bool _rendersFinal;
     private ObservableCollection<OutfitView> _outfits = [];
     private int _loadVersion;
 
@@ -190,6 +195,9 @@ public partial class OutfitWindow : Window
         if (version != _loadVersion) return;
 
         _outDir = data.OutputDir;
+        _rendersFinal = false;
+        // 只留這張卡讀過的圖（寫入服裝順序後卡片內容變了，舊的圖用不到）
+        _loadedRenders.Clear();
         _outfits = new ObservableCollection<OutfitView>(data.Outfits);
         int missing = _outfits.Sum(o => o.Parts.Count(p => p.IsMissing));
         SummaryText.Text = $"共 {_outfits.Count} 套服裝" + (missing > 0 ? $"，有 {missing} 件衣服找不到（缺少模組或是這個遊戲沒有的衣服）。" : "。") +
@@ -239,7 +247,11 @@ public partial class OutfitWindow : Window
             RenderStatusText.Text = "無法產生預覽：" + ex.Message;
             return;
         }
-        if (force) ShowRenders([], done: false);
+        if (force)
+        {
+            _rendersFinal = false;
+            ShowRenders([], done: false);
+        }
     }
 
     /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒四次）。</summary>
@@ -247,15 +259,17 @@ public partial class OutfitWindow : Window
     {
         var state = GamePreview.Poll();
         bool on = GamePreview.IsOn;
-        var status = on ? OutfitRenders.Status() : null;
-        RerenderButton.IsEnabled = on && _outDir != null && status is "ready" or "busy";
+        RerenderButton.IsEnabled = on && _outDir != null && state is GamePreviewState.Ready or GamePreviewState.Busy;
 
         if (_outDir == null)
         {
-            RenderStatusText.Text = on ? StatusText(status) : "";
+            RenderStatusText.Text = on ? StatusText(state) : "";
             return;
         }
         bool done = OutfitRenders.IsDone(_outDir);
+        // 畫完的結果已經顯示了，之後顯示的內容不會變，不用每次都讀資料夾
+        if (done && _rendersFinal) return;
+        _rendersFinal = done;
         var error = OutfitRenders.Error(_outDir);
         // KKS 卡在 KK 的 Studio 裡會補成 7 套（多的是空的），只看卡片本身有的服裝
         var images = OutfitRenders.LoadImages(_outDir, _loadedRenders).Where(kv => kv.Key < _outfits.Count).ToDictionary();
@@ -265,13 +279,13 @@ public partial class OutfitWindow : Window
         RenderStatusText.Text = error != null ? "產生預覽失敗：" + error
             : done ? (images.Count < _outfits.Count ? $"預覽完成，有 {_outfits.Count - images.Count} 套畫不出來" : "預覽是用遊戲產生的")
             : !on ? (state == GamePreviewState.Closed ? "背景的 CharaStudio 已經關閉" : "")
-            : status == "loading" ? StatusText(status)
-            : status == "busy" && !string.Equals(OutfitRenders.Current(), _outDir, StringComparison.OrdinalIgnoreCase)
+            : state == GamePreviewState.Loading ? StatusText(state)
+            : state == GamePreviewState.Busy && !string.Equals(OutfitRenders.Current(), _outDir, StringComparison.OrdinalIgnoreCase)
                 ? $"等待中：背景遊戲正在畫其他視窗的卡（這張已畫 {images.Count} / {_outfits.Count}）"
             : $"產生預覽中… {images.Count} / {_outfits.Count}";
     }
 
-    private string StatusText(string? status) => status == "loading"
+    private string StatusText(GamePreviewState state) => state == GamePreviewState.Loading
         ? $"CharaStudio 在背景啟動中…（{(int)(DateTime.UtcNow - GamePreview.Started).TotalSeconds} 秒，要等模組載入完）"
         : "背景遊戲已就緒";
 

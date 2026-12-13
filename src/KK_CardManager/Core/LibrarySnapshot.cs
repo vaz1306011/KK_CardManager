@@ -21,13 +21,6 @@ public sealed class FileRecord
 /// </summary>
 public sealed class LibrarySnapshot
 {
-    private static readonly EnumerationOptions Enum = new()
-    {
-        RecurseSubdirectories = true,
-        IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
-    };
-
     public DateTime TakenUtc { get; set; }
 
     /// <summary>檔案識別碼（磁碟序號:檔案索引）→ 檔案。</summary>
@@ -37,32 +30,26 @@ public sealed class LibrarySnapshot
     {
         var snap = new LibrarySnapshot { TakenUtc = DateTime.UtcNow };
         if (!Directory.Exists(root)) return snap;
-        foreach (var path in Directory.EnumerateFiles(root, "*.png", Enum))
+        // 讀不到的檔案（例如正在寫入）不在 Files 裡，下次再看
+        var index = CardIndex.Scan(root);
+        foreach (var f in index.Files)
         {
-            try
+            var key = $"{f.Key.Volume:X8}:{f.Key.Index:X16}";
+            if (snap.Files.TryGetValue(key, out var rec))
             {
-                var k = HardLink.GetKey(path);
-                var key = $"{k.Volume:X8}:{k.Index:X16}";
-                if (snap.Files.TryGetValue(key, out var rec))
-                {
-                    rec.Paths.Add(path);
-                    continue;
-                }
-                var fi = new FileInfo(path);
-                snap.Files[key] = new FileRecord
-                {
-                    Paths = [path],
-                    Size = fi.Length,
-                    WriteUtc = fi.LastWriteTimeUtc,
-                    CreateUtc = fi.CreationTimeUtc,
-                    ReadOnly = fi.IsReadOnly,
-                };
+                rec.Paths.Add(f.Path);
+                continue;
             }
-            catch (Exception)
+            snap.Files[key] = new FileRecord
             {
-                // 讀不到的檔案（例如正在寫入）下次再看
-            }
+                Paths = [f.Path],
+                Size = f.Size,
+                WriteUtc = f.WriteUtc,
+                CreateUtc = f.CreateUtc,
+                ReadOnly = f.ReadOnly,
+            };
         }
+        index.Save();
         foreach (var rec in snap.Files.Values) rec.Paths.Sort(StringComparer.OrdinalIgnoreCase);
         return snap;
     }

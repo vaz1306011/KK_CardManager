@@ -65,17 +65,21 @@ public sealed class Library
             lib.Items[cat.Name] = lib.ScanItems(cat);
         lib.ScanFavoriteItems();
 
-        foreach (var file in Directory.EnumerateFiles(lib.Root, "*.png", Enum))
+        // 和上次掃描（包含上次開程式時）一樣的卡不打開，直接用上次讀到的
+        var index = CardIndex.Scan(lib.Root);
+        foreach (var (file, error) in index.Failures) lib.Errors.Add($"{file}：{error}");
+        foreach (var file in index.Files)
         {
             try
             {
-                lib.AddPath(file);
+                lib.AddScanned(index, file);
             }
             catch (Exception ex)
             {
-                lib.Errors.Add($"{file}：{ex.Message}");
+                lib.Errors.Add($"{file.Path}：{ex.Message}");
             }
         }
+        index.Save();
         return lib;
     }
 
@@ -163,22 +167,41 @@ public sealed class Library
 
     private bool IsInboxLink(string path) => SameDir(Path.GetDirectoryName(path), InboxDir);
 
+    private bool IsChara => Section.CardType == CardType.Chara;
+
+    /// <summary>加入一個新的位置（匯入的卡），直接讀檔案。</summary>
     private Card AddPath(string path)
     {
         var key = HardLink.GetKey(path);
         if (!_byKey.TryGetValue(key, out var card))
+            card = AddCard(new Card(key, path), CardIndex.ReadDetails(path, IsChara));
+        return AddLocation(card, path);
+    }
+
+    /// <summary>加入掃描到的位置。</summary>
+    private void AddScanned(CardIndex index, IndexedFile file)
+    {
+        if (!_byKey.TryGetValue(file.Key, out var card))
+            card = AddCard(new Card(file.Key, file.Path, file.Size, file.WriteUtc, file.CreateUtc),
+                index.Details(file, IsChara));
+        AddLocation(card, file.Path);
+    }
+
+    private Card AddCard(Card card, CardDetails details)
+    {
+        if (IsChara)
         {
-            card = new Card(key, path);
-            if (Section.CardType == CardType.Chara)
-            {
-                var info = CardReader.Read(path);
-                card.GameName = info.Name ?? "";
-                card.IsSunshine = info.IsSunshine;
-            }
-            card.Url = LoadUrl(path, card.FileName);
-            _byKey[key] = card;
-            Cards.Add(card);
+            card.GameName = details.Name;
+            card.IsSunshine = details.IsSunshine;
         }
+        card.Url = LoadUrl(details.StoredUrl, card.FileName);
+        _byKey[card.Key] = card;
+        Cards.Add(card);
+        return card;
+    }
+
+    private Card AddLocation(Card card, string path)
+    {
         if (!card.Paths.Contains(path, StringComparer.OrdinalIgnoreCase))
             card.Paths.Add(path);
         RebuildTags(card);
@@ -188,9 +211,8 @@ public sealed class Library
     /// <summary>
     /// 讀取卡片存好的網址；沒存過時依檔名自動比對（掃描時不寫入，改名前才存起來）。
     /// </summary>
-    private string? LoadUrl(string path, string fileName)
+    private string? LoadUrl(string? stored, string fileName)
     {
-        var stored = SiteUrl.Read(path);
         if (stored == null) return AutoUrl(fileName);
         // 測試版會把角色卡的網址自動寫到場景 / 服裝卡上，這種不算
         if (Section.CardType != CardType.Chara && stored == SiteUrl.Match(fileName)) return null;
@@ -700,7 +722,7 @@ public sealed class Library
         foreach (var (i, _, to) in moves) card.Paths[i] = to;
         card.SetFileName(newName);
         // 原本沒有網址時，用新檔名再比對一次
-        if (card.Url == null) card.Url = LoadUrl(card.Paths[0], newName);
+        if (card.Url == null) card.Url = LoadUrl(SiteUrl.Read(card.Paths[0]), newName);
     }
 
     /// <summary>移動檔案；只改大小寫時先移到暫時名稱，避免被當成同一個路徑。</summary>

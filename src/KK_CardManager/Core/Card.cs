@@ -136,13 +136,23 @@ public sealed class Card : INotifyPropertyChanged
     private Dictionary<string, List<string>> _tags = [];
 
     public Card(FileKey key, string path)
+        : this(key, path, new FileInfo(path))
+    {
+    }
+
+    private Card(FileKey key, string path, FileInfo fi)
+        : this(key, path, fi.Length, fi.LastWriteTimeUtc, fi.CreationTimeUtc)
+    {
+    }
+
+    /// <summary>大小和時間已經知道時用，不用讀檔案。</summary>
+    public Card(FileKey key, string path, long size, DateTime writeUtc, DateTime createUtc)
     {
         Key = key;
-        var fi = new FileInfo(path);
-        FileName = fi.Name;
-        Size = fi.Length;
-        Modified = fi.LastWriteTime;
-        Imported = fi.CreationTime;
+        FileName = Path.GetFileName(path);
+        Size = size;
+        Modified = writeUtc.ToLocalTime();
+        Imported = createUtc.ToLocalTime();
     }
 
     /// <summary>檔案改名後更新檔名。</summary>

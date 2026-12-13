@@ -119,6 +119,14 @@ public static partial class HardLink
         }
     }
 
+    /// <summary>
+    /// 資料夾清單裡的 64 位元檔案識別碼換成和 <see cref="GetKey"/> 一樣的值。
+    /// <see cref="ByHandleFileInformation"/> 的時間宣告成 long，多了 4 個位元組的對齊，欄位都往後錯開：
+    /// GetKey 拿到的磁碟序號其實是檔案大小的高位（一定是 0），識別碼只有低 32 位元、放在高位。
+    /// 歷史紀錄的快照用這個值存檔，改掉的話舊快照裡的卡全部會被當成換過。
+    /// </summary>
+    internal static FileKey KeyOfFileId(ulong fileId) => new(0, fileId << 32);
+
     public static FileKey GetKey(string path)
     {
         using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

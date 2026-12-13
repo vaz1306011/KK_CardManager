@@ -1973,6 +1973,7 @@ public partial class MainWindow : Window
     /// <summary>標示拖曳經過的節點。</summary>
     private void SetDropNode(FilterNode? node)
     {
+        if (node == null) ShowInsertLine(null, false);
         if (node == _dropNode) return;
         if (_dropNode != null) _dropNode.IsDropTarget = false;
         _dropNode = node;
@@ -1980,13 +1981,38 @@ public partial class MainWindow : Window
         if (node != null) node.IsDropTarget = true;
     }
 
+    private InsertionAdorner? _insertLine;
+    private (FilterNode? Node, bool After) _insertAt;
+
+    /// <summary>拖曳分類時在落點畫插入線；node 為 null 時拿掉。</summary>
+    private void ShowInsertLine(FilterNode? node, bool after)
+    {
+        if (_insertAt == (node, after) && (node == null || _insertLine != null)) return;
+        _insertAt = (node, after);
+        if (_insertLine != null)
+        {
+            System.Windows.Documents.AdornerLayer.GetAdornerLayer(_insertLine.AdornedElement)?.Remove(_insertLine);
+            _insertLine = null;
+        }
+        if (node == null || FilterTree.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem item
+            || System.Windows.Documents.AdornerLayer.GetAdornerLayer(item) is not { } layer)
+            return;
+        var brush = TryFindResource("AccentFillColorDefaultBrush") as System.Windows.Media.Brush ?? SystemColors.HighlightBrush;
+        _insertLine = new InsertionAdorner(item, after, brush);
+        layer.Add(_insertLine);
+    }
+
     private void FilterTree_DragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
         {
             var over = CategoryNodeAt(e.OriginalSource);
-            bool canMove = over != null && CategoryNodeConfig(over) != dragged;
+            var target = CategoryNodeConfig(over);
+            bool canMove = target != null && target != dragged && _lib != null;
             SetDropNode(canMove ? over : null);
+            // 往下拖會排在目標後面（線畫在目標和它展開的項目下方），往上拖排在前面
+            if (canMove)
+                ShowInsertLine(over!, _lib!.Categories.ToList().IndexOf(dragged) < _lib.Categories.ToList().IndexOf(target!));
             AutoScrollTree(e);
             e.Effects = canMove ? DragDropEffects.Move : DragDropEffects.None;
             e.Handled = true;

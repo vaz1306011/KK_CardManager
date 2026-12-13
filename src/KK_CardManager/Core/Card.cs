@@ -52,6 +52,22 @@ public sealed class Card : INotifyPropertyChanged
     /// <summary>類型欄：角色卡顯示 KK 或 KKS。</summary>
     public string GameText => IsSunshine ? "KKS" : "KK";
 
+    /// <summary>場景卡的動畫長度（秒）；還沒讀或沒有 Timeline 資料時為 null。</summary>
+    public double? SceneSeconds { get; private set; }
+
+    /// <summary>場景時間是否讀過了。</summary>
+    public bool SceneTimeRead { get; private set; }
+
+    public string SceneTimeText => SceneSeconds is { } s ? SceneTime.Format(s) : "";
+
+    internal void SetSceneTime(double? seconds)
+    {
+        SceneSeconds = seconds;
+        SceneTimeRead = true;
+        OnPropertyChanged(nameof(SceneSeconds));
+        OnPropertyChanged(nameof(SceneTimeText));
+    }
+
     private IReadOnlyList<string>? _missingMods;
 
     /// <summary>卡片用到、但遊戲 mods 資料夾裡沒有的模組 GUID；還沒檢查時為 null。</summary>

@@ -209,6 +209,7 @@ public partial class MainWindow : Window
 
         foreach (var c in _cards.Where(c => selectedKeys.Contains(c.Key))) CardList.SelectedItems.Add(c);
         StartModCheck();
+        StartSceneTimeRead();
         if (lib is { Errors.Count: > 0 })
             Dialog.Show(this, "以下檔案讀取失敗：\n" + string.Join("\n", lib.Errors.Take(20)), Title);
     }
@@ -360,6 +361,8 @@ public partial class MainWindow : Window
             CellTemplate = (DataTemplate)Resources["ModsTemplate"],
             Width = 90,
         });
+        if (_lib?.Section.CardType == CardType.Scene)
+            AddColumn("scenetime", "場景時間", new Binding(nameof(Card.SceneTimeText)), 100);
         AddColumn("size", "大小", new Binding(nameof(Card.SizeText)), 90);
         AddColumn("modified", "最後修改", new Binding(nameof(Card.Modified)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
         AddColumn("imported", "匯入時間", new Binding(nameof(Card.Imported)) { StringFormat = "yyyy/MM/dd HH:mm" }, 150);
@@ -459,6 +462,7 @@ public partial class MainWindow : Window
     }
 
     private int _modCheckVersion;
+    private int _sceneTimeVersion;
 
     /// <summary>已安裝的模組可能變了（例如在模組檢查視窗按了重新整理），「模組」欄全部重新檢查。</summary>
     private void RecheckModColumn()
@@ -512,6 +516,43 @@ public partial class MainWindow : Window
             {
                 // 依模組排序時，結果出來後重新排一次
                 if (version == _modCheckVersion && _sortKey == "mods") RefreshView();
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        });
+    }
+
+    /// <summary>
+    /// 在背景讀還沒讀過的場景卡的場景時間，結果顯示在「場景時間」欄；沒有這一欄（其他區塊或欄位隱藏）時不讀。
+    /// </summary>
+    private void StartSceneTimeRead()
+    {
+        // 先讓還在跑的讀取停下來（例如切換了區塊或把欄位隱藏）
+        var version = ++_sceneTimeVersion;
+        if (_lib == null || !Columns.Columns.Any(c => ColumnKey(c) == "scenetime")) return;
+        var cards = _cards.Where(c => !c.SceneTimeRead && c.Paths.Count > 0).ToList();
+        if (cards.Count == 0) return;
+        _ = Task.Run(() =>
+        {
+            int done = 0;
+            Parallel.ForEach(cards, new ParallelOptions { MaxDegreeOfParallelism = 2 }, (card, state) =>
+            {
+                if (version != _sceneTimeVersion)
+                {
+                    state.Stop();
+                    return;
+                }
+                var seconds = SceneTimeCache.Get(card.Paths[0]);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (version == _sceneTimeVersion) card.SetSceneTime(seconds);
+                }, System.Windows.Threading.DispatcherPriority.Background);
+                // 第一次讀大量卡片要好幾分鐘，中途就先存起來
+                if (Interlocked.Increment(ref done) % 500 == 0) SceneTimeCache.Save();
+            });
+            SceneTimeCache.Save();
+            Dispatcher.BeginInvoke(() =>
+            {
+                // 依場景時間排序時，結果出來後重新排一次
+                if (version == _sceneTimeVersion && _sortKey == "scenetime") RefreshView();
             }, System.Windows.Threading.DispatcherPriority.Background);
         });
     }
@@ -573,7 +614,7 @@ public partial class MainWindow : Window
     private void Header_Click(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not GridViewColumnHeader { Tag: string key } || _view == null) return;
-        _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported" or "mods";
+        _sortDesc = key == _sortKey ? !_sortDesc : key is "size" or "modified" or "imported" or "mods" or "scenetime";
         _sortKey = key;
         (Section.SortKey, Section.SortDesc) = (_sortKey, _sortDesc);
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
@@ -1391,7 +1432,11 @@ public partial class MainWindow : Window
 
         var newCards = results.Where(r => r.IsNew).Select(r => r.Card).Distinct().ToList();
         foreach (var card in newCards) _cards.Add(card);
-        if (newCards.Count > 0) StartModCheck();
+        if (newCards.Count > 0)
+        {
+            StartModCheck();
+            StartSceneTimeRead();
+        }
         UpdateCounts();
 
         // 新卡直接加到目前瀏覽的項目（或最愛卡片）裡

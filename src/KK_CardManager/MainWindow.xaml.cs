@@ -762,9 +762,39 @@ public partial class MainWindow : Window
         }
         if (HandleTreeMultiSelectClick(e)) return;
         RecordCategoryDragStart(e);
+        _pendingCategoryClick = null;
+        // 按在其他分類上時先不選，放開時沒有拖曳才選；拖曳分類調整順序時清單不會先跳到那個分類
+        if (_categoryDrag != null && e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None
+            && NodeRowAt(e.OriginalSource, e.GetPosition) is { } pressed && pressed != _filter)
+        {
+            _pendingCategoryClick = pressed;
+            e.Handled = true;
+            return;
+        }
+        SuppressFirstClickScroll();
+    }
+
+    /// <summary>樹還沒有焦點時，這次點擊不讓樹捲到原本選取的節點。</summary>
+    private void SuppressFirstClickScroll()
+    {
         if (FilterTree.IsKeyboardFocusWithin) return;
         _treeFirstClick = true;
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>按下時先不選的分類節點，放開時沒有拖曳就選它。</summary>
+    private FilterNode? _pendingCategoryClick;
+
+    private void FilterTree_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pendingCategoryClick is not { } node) return;
+        _pendingCategoryClick = null;
+        _categoryDrag = null;
+        if (!_filterRoots.Contains(node)) return;
+        e.Handled = true;
+        SuppressFirstClickScroll();
+        SelectNode(node);
+        (FilterTree.ItemContainerGenerator.ContainerFromItem(node) as TreeViewItem)?.Focus();
     }
 
     /// <summary>
@@ -1873,7 +1903,9 @@ public partial class MainWindow : Window
         if (_categoryDrag is not var (start, cat)) return;
         if (e.LeftButton != MouseButtonState.Pressed)
         {
+            // 在樹外面放開的，不算點擊
             _categoryDrag = null;
+            _pendingCategoryClick = null;
             return;
         }
         var d = e.GetPosition(FilterTree) - start;
@@ -1881,6 +1913,7 @@ public partial class MainWindow : Window
             && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
 
         _categoryDrag = null;
+        _pendingCategoryClick = null;
         DragDrop.DoDragDrop(FilterTree, new DataObject(CategoryFormat, cat), DragDropEffects.Move);
         SetDropNode(null);
     }

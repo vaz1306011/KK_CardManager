@@ -169,7 +169,7 @@ public partial class MainWindow
         {
             var old = LibrarySnapshot.Load(SnapshotDir, root);
             if (old == null) return false;
-            var now = LibrarySnapshot.Take(root);
+            var now = LibrarySnapshot.Take(root).Matching(old);
             return old.Files.Count != now.Files.Count || old.Files.Any(f =>
                 !now.Files.TryGetValue(f.Key, out var n) || n.Size != f.Value.Size || n.WriteUtc != f.Value.WriteUtc
                 || !n.Paths.SequenceEqual(f.Value.Paths, StringComparer.OrdinalIgnoreCase));

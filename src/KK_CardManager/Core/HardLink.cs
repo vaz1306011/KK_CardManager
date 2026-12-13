@@ -20,9 +20,13 @@ public static partial class HardLink
     private struct ByHandleFileInformation
     {
         public uint FileAttributes;
-        public long CreationTime;
-        public long LastAccessTime;
-        public long LastWriteTime;
+        // 三個 FILETIME 各拆成兩個 uint：宣告成 long 會對齊到 8 個位元組，後面的欄位全部錯開
+        public uint CreationTimeLow;
+        public uint CreationTimeHigh;
+        public uint LastAccessTimeLow;
+        public uint LastAccessTimeHigh;
+        public uint LastWriteTimeLow;
+        public uint LastWriteTimeHigh;
         public uint VolumeSerialNumber;
         public uint FileSizeHigh;
         public uint FileSizeLow;
@@ -121,17 +125,31 @@ public static partial class HardLink
 
     /// <summary>
     /// 資料夾清單裡的 64 位元檔案識別碼換成和 <see cref="GetKey"/> 一樣的值。
-    /// <see cref="ByHandleFileInformation"/> 的時間宣告成 long，多了 4 個位元組的對齊，欄位都往後錯開：
-    /// GetKey 拿到的磁碟序號其實是檔案大小的高位（一定是 0），識別碼只有低 32 位元、放在高位。
-    /// 歷史紀錄的快照用這個值存檔，改掉的話舊快照裡的卡全部會被當成換過。
+    /// 清單不含磁碟序號，用 <see cref="GetVolume"/> 另外拿。
     /// </summary>
-    internal static FileKey KeyOfFileId(ulong fileId) => new(0, fileId << 32);
+    internal static FileKey KeyOfFileId(uint volume, ulong fileId) => new(volume, fileId);
+
+    /// <summary>資料夾所在磁碟的序號；資料夾是 junction 時是它指到的那個磁碟。</summary>
+    internal static uint GetVolume(string dir)
+    {
+        const uint shareAll = 7, openExisting = 3, backupSemantics = 0x02000000;
+        using var h = CreateFile(dir, 0, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+        if (h.IsInvalid)
+            throw new IOException($"無法開啟：{dir}", new Win32Exception(Marshal.GetLastWin32Error()));
+        return Information(h, dir).VolumeSerialNumber;
+    }
 
     public static FileKey GetKey(string path)
     {
         using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var info = Information(h, path);
+        return new FileKey(info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow);
+    }
+
+    private static ByHandleFileInformation Information(SafeFileHandle h, string path)
+    {
         if (!GetFileInformationByHandle(h, out var info))
             throw new IOException($"無法讀取檔案資訊：{path}", new Win32Exception(Marshal.GetLastWin32Error()));
-        return new FileKey(info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow);
+        return info;
     }
 }

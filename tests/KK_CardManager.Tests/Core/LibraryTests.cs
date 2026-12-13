@@ -350,16 +350,22 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
-    public void 拖移分類換到目標的位置()
+    public void 拖移分類插到間隔裡()
     {
         var lib = TestLibrary.Load(_tmp);
         lib.AddCategory("系列");
         string[] Names() => lib.Categories.Select(c => c.Name).ToArray();
 
-        lib.MoveCategory(lib.Cat("作者"), lib.Cat("系列"));
+        lib.MoveCategory(lib.Cat("作者"), 3);
         Assert.Equal(["作品", "系列", "作者"], Names());
-        lib.MoveCategory(lib.Cat("作者"), lib.Cat("作品"));
+        lib.MoveCategory(lib.Cat("作者"), 0);
         Assert.Equal(["作者", "作品", "系列"], Names());
+        lib.MoveCategory(lib.Cat("系列"), 1);
+        Assert.Equal(["作者", "系列", "作品"], Names());
+        // 放回原本的位置（自己上方或下方的間隔）不變
+        lib.MoveCategory(lib.Cat("系列"), 1);
+        lib.MoveCategory(lib.Cat("系列"), 2);
+        Assert.Equal(["作者", "系列", "作品"], Names());
     }
 
     [Fact]

@@ -147,13 +147,17 @@ public sealed class Library
         ReloadCategories();
     }
 
-    /// <summary>把類別移到另一個類別現在的位置（往下拖會排在它後面，往上拖排在它前面）。</summary>
-    public void MoveCategory(CategoryConfig cat, CategoryConfig target)
+    /// <summary>
+    /// 把類別移到第 <paramref name="slot"/> 個間隔：0 是最前面，類別數是最後面，以移動前的順序算
+    /// （例如拖到第 2 個類別上方就是 2）。
+    /// </summary>
+    public void MoveCategory(CategoryConfig cat, int slot)
     {
         var list = Categories.ToList();
-        int to = list.IndexOf(target);
-        if (to < 0 || !list.Remove(cat)) return;
-        list.Insert(to, cat);
+        int from = list.IndexOf(cat);
+        if (from < 0 || slot < 0 || slot > list.Count) return;
+        list.RemoveAt(from);
+        list.Insert(slot > from ? slot - 1 : slot, cat);
         Section.Categories = list;
     }
 

@@ -1850,15 +1850,44 @@ public partial class MainWindow : Window
         SetDropNode(null);
     }
 
-    /// <summary>拖到分類或它底下的節點上，都算拖到那個分類。</summary>
-    private FilterNode? CategoryNodeAt(object source) =>
-        NodeAt(source) is not { } node ? null
-            : _filterRoots.FirstOrDefault(r => CategoryNodeConfig(r) != null && r.SelfAndDescendants().Contains(node));
-
-    private void MoveCategory(CategoryConfig cat, CategoryConfig target)
+    /// <summary>
+    /// 拖曳分類時離滑鼠最近、畫面上看得到的分類間隔（分類在樹上的上下緣），和插入線要畫在哪個節點的上緣或下緣。
+    /// 滑鼠在分類區外面一小段內也算，太遠或是放回原位時為 null。間隔的編號見 <see cref="Library.MoveCategory"/>。
+    /// </summary>
+    private (int Slot, FilterNode Node, bool After)? CategorySlotAt(DragEventArgs e, CategoryConfig dragged)
     {
-        if (_lib == null || cat == target || !_lib.Categories.Contains(cat)) return;
-        _lib.MoveCategory(cat, target);
+        if (_lib == null) return null;
+        var cats = _lib.Categories;
+        var y = e.GetPosition(FilterTree).Y;
+        var edges = new Dictionary<int, (double Y, FilterNode Node, bool After)>();
+        double first = double.MaxValue, last = double.MinValue;
+        for (int i = 0; i < cats.Count; i++)
+        {
+            if (_filterRoots.FirstOrDefault(r => r.Key == "cat:" + cats[i].Name) is not { } node
+                || FilterTree.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem { IsVisible: true } item)
+                continue;
+            var top = item.TranslatePoint(new Point(0, 0), FilterTree).Y;
+            var bottom = top + item.ActualHeight;
+            first = Math.Min(first, top);
+            last = Math.Max(last, bottom);
+            // 兩個分類之間的間隔線畫在下面那個的上緣
+            edges[i] = (top, node, false);
+            edges.TryAdd(i + 1, (bottom, node, true));
+        }
+        const double margin = 16;
+        if (edges.Count == 0 || y < first - margin || y > last + margin) return null;
+        // 捲到畫面外的間隔不算，免得線畫在看不到的地方
+        var slot = edges.Where(kv => kv.Value.Y >= 0 && kv.Value.Y <= FilterTree.ActualHeight)
+            .OrderBy(kv => Math.Abs(kv.Value.Y - y)).Select(kv => (int?)kv.Key).FirstOrDefault();
+        int from = cats.ToList().IndexOf(dragged);
+        if (slot is not { } s || from < 0 || s == from || s == from + 1) return null;
+        return (s, edges[s].Node, edges[s].After);
+    }
+
+    private void MoveCategory(CategoryConfig cat, int slot)
+    {
+        if (_lib == null || !_lib.Categories.Contains(cat)) return;
+        _lib.MoveCategory(cat, slot);
         SaveSettings();
         var offset = FilterTree.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0;
         BuildColumns();
@@ -2006,15 +2035,11 @@ public partial class MainWindow : Window
     {
         if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
         {
-            var over = CategoryNodeAt(e.OriginalSource);
-            var target = CategoryNodeConfig(over);
-            bool canMove = target != null && target != dragged && _lib != null;
-            // 只畫插入線，不反白目標分類（反白看起來像要放進分類裡）。
-            // 往下拖會排在目標後面（線畫在目標和它展開的項目下方），往上拖排在前面
-            ShowInsertLine(canMove ? over : null,
-                canMove && _lib!.Categories.ToList().IndexOf(dragged) < _lib.Categories.ToList().IndexOf(target!));
+            // 只畫插入線，不反白目標分類（反白看起來像要放進分類裡）
+            var slot = CategorySlotAt(e, dragged);
+            ShowInsertLine(slot?.Node, slot?.After ?? false);
             AutoScrollTree(e);
-            e.Effects = canMove ? DragDropEffects.Move : DragDropEffects.None;
+            e.Effects = slot != null ? DragDropEffects.Move : DragDropEffects.None;
             e.Handled = true;
             return;
         }
@@ -2060,8 +2085,9 @@ public partial class MainWindow : Window
         if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
         {
             e.Handled = true;
+            var slot = CategorySlotAt(e, dragged);
             SetDropNode(null);
-            if (CategoryNodeConfig(CategoryNodeAt(e.OriginalSource)) is { } target) MoveCategory(dragged, target);
+            if (slot != null) MoveCategory(dragged, slot.Value.Slot);
             return;
         }
         // 從外面拖進來的檔案交給視窗的匯入處理

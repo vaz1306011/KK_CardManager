@@ -11,6 +11,5 @@ PUBLISH_FLAGS = -c Release -r win-x64 \
 
 .PHONY: publish
 
-# --tl:off：預設的終端機輸出只顯示相對路徑，關掉才會印出輸出資料夾的完整路徑
 publish:
-	dotnet publish src/KK_CardManager/KK_CardManager.csproj $(PUBLISH_FLAGS) -o $(OUT) --tl:off
+	dotnet publish src/KK_CardManager/KK_CardManager.csproj $(PUBLISH_FLAGS) -o $(OUT)

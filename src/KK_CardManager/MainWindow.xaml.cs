@@ -1559,6 +1559,42 @@ public partial class MainWindow : Window
         return true;
     }
 
+    /// <summary>
+    /// 目前左側選的節點屬於哪個類別：項目節點連項目一起回傳，類別本身或「（未設定）」項目是 null；
+    /// 不屬於任何類別（全部、最愛等）時類別是 null。
+    /// </summary>
+    private (CategoryConfig? Cat, string? Item) FilterScope()
+    {
+        if (_lib == null || _filter == null) return (null, null);
+        if (_filter is { Category: { } cat, Item: { } item }) return (cat, item);
+        var name = _filter.Key.StartsWith("cat:") ? _filter.Key["cat:".Length..]
+            : _filter.Key.StartsWith("none:") ? _filter.Key["none:".Length..]
+            : null;
+        return (name == null ? null : _lib.Categories.FirstOrDefault(c => c.Name == name), null);
+    }
+
+    /// <summary>
+    /// 拖卡片放到項目節點時是換掉 tag 還是多加一個：和目前檢視的節點同一個類別時預設換掉，
+    /// 不同類別時預設加上；按著 Ctrl 反過來。最愛卡片和其他節點一律是加上。
+    /// </summary>
+    private bool DropMoves(FilterNode node, DragDropKeyStates keys)
+    {
+        if (node.Category is not { } cat || node.Item == null) return false;
+        bool sameCategory = FilterScope().Cat?.Name == cat.Name;
+        return sameCategory != keys.HasFlag(DragDropKeyStates.ControlKey);
+    }
+
+    /// <summary>把卡片在節點的類別裡換到這個項目：拿掉目前檢視的項目（檢視整個類別時拿掉該類別所有其他項目），加上新項目。</summary>
+    private void MoveCardsToNode(FilterNode node, List<Card> cards)
+    {
+        if (_lib == null || node is not { Category: { } cat, Item: { } item } || cards.Count == 0) return;
+        var lib = _lib;
+        var (scopeCat, scopeItem) = FilterScope();
+        var from = scopeCat?.Name == cat.Name ? scopeItem : null;
+        Record($"移到{cat.Name}「{item.Replace('\\', '/')}」{CountText(cards)}", cards,
+            () => ChangeTags(cat, cards, c => lib.MoveTag(c, cat, from, item), true));
+    }
+
     #endregion
 
     #region 拖曳卡片到左側樹
@@ -1639,8 +1675,20 @@ public partial class MainWindow : Window
         if (_lib == null || cards.Count == 0) return;
         // 清單按下時會抓住滑鼠做範圍選取，先放掉，拖曳中才不會一直改選取
         Mouse.Capture(null);
-        DragDrop.DoDragDrop(CardList, new DataObject(CardsFormat, cards), DragDropEffects.Copy);
+        DragDrop.DoDragDrop(CardList, new DataObject(CardsFormat, cards), DragDropEffects.Copy | DragDropEffects.Move);
         SetDropNode(null);
+    }
+
+    /// <summary>
+    /// 拖曳中的游標：換 tag（移動）時維持一般箭頭，多加 tag（複製）時用系統帶 + 號的複製游標，
+    /// 和 Windows 檔案總管按 Ctrl 拖曳一樣；不能放的地方用系統的禁止游標。
+    /// </summary>
+    private void CardList_GiveFeedback(object sender, GiveFeedbackEventArgs e)
+    {
+        if (!e.Effects.HasFlag(DragDropEffects.Move)) return;
+        e.UseDefaultCursors = false;
+        Mouse.SetCursor(Cursors.Arrow);
+        e.Handled = true;
     }
 
     private static FilterNode? NodeAt(object source) =>
@@ -1674,8 +1722,10 @@ public partial class MainWindow : Window
             node.IsExpanded = true;
         AutoScrollTree(e);
 
-        // 拖檔案進來在哪裡都能匯入；拖卡片只能放在能加卡的節點上
-        e.Effects = files || canAdd ? DragDropEffects.Copy : DragDropEffects.None;
+        // 拖檔案進來在哪裡都能匯入；拖卡片只能放在能加卡的節點上，換 tag 時是移動、多加 tag 時是複製
+        e.Effects = !cards ? DragDropEffects.Copy
+            : !canAdd ? DragDropEffects.None
+            : DropMoves(node!, e.KeyStates) ? DragDropEffects.Move : DragDropEffects.Copy;
         e.Handled = true;
     }
 
@@ -1703,8 +1753,14 @@ public partial class MainWindow : Window
         e.Handled = true;
         SetDropNode(null);
         cards = cards.Where(_cards.Contains).ToList();
-        if (NodeAt(e.OriginalSource) is not { } node || !AddCardsToNode(node, cards)) return;
-        StatusText.Text = $"已把 {cards.Count} 張卡加入「{node.Label}」";
+        if (NodeAt(e.OriginalSource) is not { } node || !CanAddCardsToNode(node) || cards.Count == 0) return;
+        if (DropMoves(node, e.KeyStates))
+        {
+            MoveCardsToNode(node, cards);
+            StatusText.Text = $"已把 {cards.Count} 張卡移到「{node.Label}」";
+        }
+        else if (AddCardsToNode(node, cards))
+            StatusText.Text = $"已把 {cards.Count} 張卡加入「{node.Label}」";
     }
 
     #endregion

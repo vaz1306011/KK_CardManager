@@ -185,6 +185,52 @@ public sealed class OutfitWindowTests : IDisposable
     }
 
     [Fact]
+    public async Task 預覽畫完後不再重讀資料夾_要重畫時照常補上新的圖()
+    {
+        // 名字和其他測試的卡不同，預覽圖資料夾才不會共用
+        var card = _tmp.Write("render.png", FakeCard.Chara("夏目", "葵",
+            coordinate: FakeCard.Coordinate(Enumerable.Range(0, 7).Select(i => new[] { i + 1, 0, 0, 0, 0, 0, 0, 0, 0 }).ToArray()),
+            status: FakeCard.Status(0)));
+        var outDir = OutfitRenders.OutputDir(card);
+        Directory.CreateDirectory(outDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(outDir, "0.png"), Png());
+            File.WriteAllText(Path.Combine(outDir, "done.txt"), "7");
+            await WithOutfitWindow(card, (_, _) => { }, async w =>
+            {
+                await WaitUntil(() => w.Outfits[0].Render != null);
+                var first = w.Outfits[0].Render;
+                Assert.Equal("畫不出來", w.Outfits[1].RenderPlaceholder);
+
+                // 畫完後就不再讀資料夾，資料夾裡多了圖也不會變
+                File.WriteAllBytes(Path.Combine(outDir, "1.png"), Png());
+                w.UpdateRender();
+                Assert.Null(w.Outfits[1].Render);
+
+                // 重畫時 done.txt 會先被刪掉，之後要照常補上畫好的圖；沒改過的圖用原本讀的
+                File.Delete(Path.Combine(outDir, "done.txt"));
+                w.UpdateRender();
+                Assert.NotNull(w.Outfits[1].Render);
+                Assert.Same(first, w.Outfits[0].Render);
+            });
+        }
+        finally
+        {
+            Directory.Delete(outDir, true);
+        }
+    }
+
+    private static byte[] Png()
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(Bitmap()));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
+    }
+
+    [Fact]
     public async Task 關閉視窗時有還沒套用的順序先問可以取消()
     {
         var card = Card("a.png");

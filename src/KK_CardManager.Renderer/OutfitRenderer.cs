@@ -31,7 +31,7 @@ namespace KK_CardManager.Renderer;
 public sealed class OutfitRenderer : BaseUnityPlugin
 {
     public const string Guid = "kk_cardmanager.renderer";
-    public const string Version = "1.6.0";
+    public const string Version = "1.7.1";
 
     private const string ArgName = "--kkcm-render";
     /// <summary>畫的大小（正方形，T-pose 張開手臂時寬高差不多）；畫完會裁掉周圍的空白。</summary>
@@ -46,8 +46,8 @@ public sealed class OutfitRenderer : BaseUnityPlugin
     /// </summary>
     private static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>等工作時和畫圖時的畫格率上限。</summary>
-    private const int IdleFrameRate = 5;
+    /// <summary>等工作時和畫圖時的畫格率上限；等工作時每 0.1 秒檢查一次，至少要每秒 10 格。</summary>
+    private const int IdleFrameRate = 10;
     private const int BusyFrameRate = 120;
 
     /// <summary>換好服裝後等頭髮、裙子晃完的遊戲時間（秒）。</summary>
@@ -451,8 +451,8 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             cam.Render();
             Graphics.Blit(rt, resolved);
             RenderTexture.active = resolved;
+            // 只在記憶體裡讀像素、存成 PNG，不用 Apply 把貼圖再傳回顯示卡
             tex.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
-            tex.Apply();
 
             var pixels = tex.GetPixels32();
             var area = ContentArea(pixels, Size, Size);
@@ -462,7 +462,6 @@ public sealed class OutfitRenderer : BaseUnityPlugin
             for (int y = 0; y < area.height; y++)
                 Array.Copy(pixels, (area.y + y) * Size + area.x, part, y * area.width, area.width);
             cropped.SetPixels32(part);
-            cropped.Apply();
             return cropped.EncodeToPNG();
         }
         finally

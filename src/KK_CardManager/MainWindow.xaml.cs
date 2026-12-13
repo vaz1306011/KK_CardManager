@@ -2653,6 +2653,7 @@ public partial class MainWindow : Window
         var input = await Dialog.InputAsync(this, $"把類別「{oldName}」改名為：", Title, oldName);
         if (input == null || input.Trim() == oldName || _lib != lib || !lib.Categories.Contains(cat)) return;
 
+        var oldFolder = cat.Folder;
         List<string> failed;
         try
         {
@@ -2661,6 +2662,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            // 資料夾已經搬過去才失敗時，照實際的資料夾存檔並重新讀取，畫面才不會還指著舊路徑
+            if (cat.Folder != oldFolder) await ReloadAfterCategoryChangeAsync();
             return;
         }
         var newName = cat.Name;

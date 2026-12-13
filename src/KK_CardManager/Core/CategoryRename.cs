@@ -56,7 +56,17 @@ public static class CategoryRename
                     // 只改大小寫時先移到暫時名稱，避免被當成同一個路徑
                     var tmp = oldDir + ".rename-" + Guid.NewGuid().ToString("N")[..8];
                     Directory.Move(oldDir, tmp);
-                    Directory.Move(tmp, newDir!);
+                    try
+                    {
+                        Directory.Move(tmp, newDir!);
+                    }
+                    catch (Exception)
+                    {
+                        // 移不過去就移回原名，不要讓資料夾停在暫時名稱
+                        try { Directory.Move(tmp, oldDir); }
+                        catch (Exception) { }
+                        throw;
+                    }
                 }
                 else
                 {
@@ -109,9 +119,23 @@ public static class CategoryRename
 
         foreach (var dir in dirs)
         {
-            foreach (var d in new DirectoryInfo(dir).EnumerateDirectories())
+            // 資料夾已經改名了，這裡失敗不能丟出例外，否則設定會停在改到一半的狀態
+            List<DirectoryInfo> subs;
+            try
             {
-                if (d.LinkTarget is not { } target) continue;
+                subs = new DirectoryInfo(dir).EnumerateDirectories().ToList();
+            }
+            catch (Exception ex)
+            {
+                failed.Add($"{dir}：{ex.Message}");
+                continue;
+            }
+            foreach (var d in subs)
+            {
+                string? target;
+                try { target = d.LinkTarget; }
+                catch (Exception) { continue; }
+                if (target == null) continue;
                 if (target.StartsWith(@"\??\")) target = target[4..];
                 var old = oldDirs.FirstOrDefault(o => IsSameOrUnder(target, o));
                 if (old == null) continue;

@@ -42,10 +42,11 @@ public sealed class SceneTimeTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0.35, "00:00.35")]
+    [InlineData(0.35, "00:00")]
     [InlineData(10, "00:10")]
-    [InlineData(65.5, "01:05.5")]
-    [InlineData(59.999, "01:00")]
+    [InlineData(10.4, "00:10")]
+    [InlineData(65.5, "01:06")]
+    [InlineData(59.6, "01:00")]
     [InlineData(655, "10:55")]
     public void 顯示成分和秒(double seconds, string expected)
     {

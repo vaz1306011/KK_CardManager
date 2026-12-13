@@ -53,12 +53,12 @@ public static class SceneTime
             : null;
     }
 
-    /// <summary>清單顯示用的「分:秒」，不到一秒的部分最多兩位，例如 00:10、01:05.5。</summary>
+    /// <summary>清單顯示用的「分:秒」，四捨五入到秒，例如 00:10、01:06。</summary>
     public static string Format(double seconds)
     {
-        var total = Math.Round((decimal)seconds, 2, MidpointRounding.AwayFromZero);
+        var total = Math.Round((decimal)seconds, MidpointRounding.AwayFromZero);
         var minutes = Math.Floor(total / 60);
-        return string.Create(CultureInfo.InvariantCulture, $"{minutes:00}:{total - minutes * 60:00.##}");
+        return string.Create(CultureInfo.InvariantCulture, $"{minutes:00}:{total - minutes * 60:00}");
     }
 }
 

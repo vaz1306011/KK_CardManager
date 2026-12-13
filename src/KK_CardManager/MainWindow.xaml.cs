@@ -2009,10 +2009,10 @@ public partial class MainWindow : Window
             var over = CategoryNodeAt(e.OriginalSource);
             var target = CategoryNodeConfig(over);
             bool canMove = target != null && target != dragged && _lib != null;
-            SetDropNode(canMove ? over : null);
+            // 只畫插入線，不反白目標分類（反白看起來像要放進分類裡）。
             // 往下拖會排在目標後面（線畫在目標和它展開的項目下方），往上拖排在前面
-            if (canMove)
-                ShowInsertLine(over!, _lib!.Categories.ToList().IndexOf(dragged) < _lib.Categories.ToList().IndexOf(target!));
+            ShowInsertLine(canMove ? over : null,
+                canMove && _lib!.Categories.ToList().IndexOf(dragged) < _lib.Categories.ToList().IndexOf(target!));
             AutoScrollTree(e);
             e.Effects = canMove ? DragDropEffects.Move : DragDropEffects.None;
             e.Handled = true;

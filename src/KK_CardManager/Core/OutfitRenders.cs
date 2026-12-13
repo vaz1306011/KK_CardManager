@@ -41,6 +41,18 @@ public static class OutfitRenders
         return Path.Combine(CacheDir, $"{hash}-{RenderVersion}");
     }
 
+    /// <summary>刪掉不是目前畫法版本的預覽圖資料夾（畫法改變後就不會再用到）。</summary>
+    public static void CleanupOldRenders()
+    {
+        if (!Directory.Exists(CacheDir)) return;
+        foreach (var dir in Directory.GetDirectories(CacheDir))
+        {
+            if (Path.GetFileName(dir).EndsWith($"-{RenderVersion}", StringComparison.Ordinal)) continue;
+            try { Directory.Delete(dir, true); }
+            catch (Exception) { }
+        }
+    }
+
     /// <summary>
     /// 已經畫好的預覽圖（服裝編號 → 圖）；還沒畫完的服裝不在裡面。
     /// 重複讀同一張卡時傳 <paramref name="loaded"/>，沒改過的檔案直接用上次讀的圖。

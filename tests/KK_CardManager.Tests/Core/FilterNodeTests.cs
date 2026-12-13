@@ -25,4 +25,21 @@ public sealed class FilterNodeTests : IDisposable
         Assert.Null(Node(lib, "cat:作者").RedundantColumn);
         Assert.Null(Node(lib, "all").RedundantColumn);
     }
+
+    [Fact]
+    public void 選到有子項目的項目時只包含直接放在那裡的卡片()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        lib.AddTag(card, lib.Cat("作者"), @"甲\合集");
+        var roots = FilterNode.Build(lib);
+        FilterNode.UpdateCounts(roots, lib, [card]);
+        FilterNode Find(string key) => roots.SelectMany(r => r.SelfAndDescendants()).First(n => n.Key == key);
+
+        Assert.False(Find("item:作者:甲").Match(card));
+        Assert.Equal(0, Find("item:作者:甲").Count);
+        Assert.True(Find(@"item:作者:甲\合集").Match(card));
+        Assert.Equal(1, Find(@"item:作者:甲\合集").Count);
+        Assert.True(Find("cat:作者").Match(card));
+        Assert.Equal(1, Find("cat:作者").Count);
+    }
 }

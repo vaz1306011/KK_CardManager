@@ -667,17 +667,33 @@ public partial class MainWindow : Window
 
     private void FilterTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
-        if (e.NewValue is FilterNode n && n != _filter)
+        if (e.NewValue is FilterNode n) ChangeFilter(n);
+    }
+
+    /// <summary>
+    /// 程式裡要選取節點時都走這裡：捲到畫面外的節點沒有容器，
+    /// 只改 <see cref="FilterNode.IsSelected"/> 樹不會知道，清單不會跟著切換。
+    /// </summary>
+    private void SelectNode(FilterNode node)
+    {
+        ChangeFilter(node);
+        node.IsSelected = true;
+    }
+
+    /// <summary>左側換到另一個節點：記進瀏覽歷史並重新篩選清單。</summary>
+    private void ChangeFilter(FilterNode node)
+    {
+        if (node == _filter) return;
+        if (_filter != null)
         {
-            if (_filter != null)
-            {
-                _backHistory.Push(_filter.Key);
-                _forwardHistory.Clear();
-            }
-            _filter = n;
-            Section.LastFilter = n.Key;
-            RefreshView();
+            _backHistory.Push(_filter.Key);
+            _forwardHistory.Clear();
+            // 原本的節點沒有容器時樹不會幫它取消選取，之後捲到它會把選取搶回去
+            _filter.IsSelected = false;
         }
+        _filter = node;
+        Section.LastFilter = node.Key;
+        RefreshView();
     }
 
     private bool _treeFirstClick;
@@ -747,12 +763,34 @@ public partial class MainWindow : Window
             if (_filter != null) to.Push(_filter.Key);
             foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
             // 先換掉 _filter，讓 SelectedItemChanged 不把這次切換記進歷史
+            if (_filter != null) _filter.IsSelected = false;
             _filter = node;
             Section.LastFilter = node.Key;
             node.IsSelected = true;
+            // 樹有焦點時捲到選取的節點；畫面外的節點沒有容器，樹自己捲不過去
+            if (FilterTree.IsKeyboardFocusWithin) ScrollTreeTo(path);
             RefreshView();
             return;
         }
+    }
+
+    /// <summary>捲到樹裡的節點：樹是虛擬化的，要一層一層把容器建出來。</summary>
+    private void ScrollTreeTo(IEnumerable<FilterNode> path)
+    {
+        ItemsControl parent = FilterTree;
+        foreach (var node in path)
+        {
+            parent.UpdateLayout();
+            if (parent.FindDescendant<VirtualizingStackPanel>() is not { } panel) return;
+            if (parent.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem)
+            {
+                panel.BringIndexIntoViewPublic(parent.Items.IndexOf(node));
+                parent.UpdateLayout();
+            }
+            if (parent.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem item) return;
+            parent = item;
+        }
+        parent.BringIntoView();
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -793,7 +831,7 @@ public partial class MainWindow : Window
         {
             var q = TreeSearchBox.Text.Trim();
             var hit = _filterRoots.SelectMany(r => r.SelfAndDescendants()).FirstOrDefault(n => MatchesTreeSearch(n, q));
-            if (hit != null) hit.IsSelected = true;
+            if (hit != null) SelectNode(hit);
         }
         else if (e.Key == Key.Down)
         {
@@ -1114,7 +1152,7 @@ public partial class MainWindow : Window
         if (path == null) return;
         foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
         SearchBox.Text = "";
-        path[^1].IsSelected = true;
+        SelectNode(path[^1]);
     }
 
     private static List<FilterNode>? FindNodePath(IEnumerable<FilterNode> nodes, string key)
@@ -1470,17 +1508,12 @@ public partial class MainWindow : Window
         if (addedToTarget && target != _filter && FindNodePath(_filterRoots, target!.Key) is { } targetPath)
         {
             foreach (var n in targetPath.Take(targetPath.Count - 1)) n.IsExpanded = true;
-            targetPath[^1].IsSelected = true;
+            SelectNode(targetPath[^1]);
         }
 
         // 匯入的卡如果被目前的篩選擋住，就切回全部
         var imported = results.Select(r => r.Card).Distinct().ToList();
-        if (_filter != null && imported.Any(c => !_filter.Match(c)))
-        {
-            var all = _filterRoots.First();
-            all.IsSelected = true;
-            _filter = all;
-        }
+        if (_filter != null && imported.Any(c => !_filter.Match(c))) SelectNode(_filterRoots.First());
         if (imported.Count > 0) SearchBox.Text = "";
         CardList.SelectedItems.Clear();
         RefreshView();
@@ -2102,7 +2135,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 清單用 ScrollUnit="Pixel"、分類樹沒有虛擬化，兩者的捲動位置都是像素
+        // 清單和分類樹都用 ScrollUnit="Pixel"，捲動位置都是像素
         SmoothScroller.ScrollByWheel(sv, e.Delta);
     }
 

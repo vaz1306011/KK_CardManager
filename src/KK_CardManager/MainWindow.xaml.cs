@@ -1319,7 +1319,20 @@ public partial class MainWindow : Window
     private void FilterTree_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         // 右鍵只記下點到的節點，不改變目前的篩選
-        _menuNode = (e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>()?.DataContext as FilterNode;
+        _menuNode = NodeRowAt(e.OriginalSource, e.GetPosition);
+    }
+
+    /// <summary>
+    /// 點到的節點。點在展開節點底下、子項目左邊的縮排空白（不在任何一列上）時為 null，
+    /// 當成樹的空白處，免得被當成點到上層的分類。
+    /// </summary>
+    private static FilterNode? NodeRowAt(object source, Func<IInputElement, Point> position)
+    {
+        if ((source as DependencyObject)?.FindAncestor<TreeViewItem>() is not { DataContext: FilterNode node } item) return null;
+        if (item.IsExpanded && item.FindDescendant<ItemsPresenter>() is { } children
+            && position(item).Y >= children.TranslatePoint(new Point(0, 0), item).Y)
+            return null;
+        return node;
     }
 
     /// <summary>左側樹的類別（大分類）節點對應的類別設定；其他節點傳回 null。</summary>

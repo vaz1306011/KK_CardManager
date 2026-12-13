@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private string _sortKey = "imported";
     private bool _sortDesc = true;
     private int _loadVersion;
+    private readonly LibraryCache _libCache = new();
 
     private SectionConfig Section => _settings.Section(_settings.CurrentSection);
     private string UserData => Path.Combine(_settings.GameRoot, "UserData");
@@ -149,7 +150,10 @@ public partial class MainWindow : Window
 
     #region 載入
 
-    private async Task LoadSectionAsync()
+    /// <param name="useCache">
+    /// 資料夾沒有變動時直接用上次讀到的結果（切換區塊）；false 一定重新讀取（重新整理、改了設定或檔案之後）。
+    /// </param>
+    private async Task LoadSectionAsync(bool useCache = false)
     {
         var version = ++_loadVersion;
         var section = Section;
@@ -164,8 +168,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        StatusText.Text = $"讀取 {section.Name} 中…";
         EmptyHint.Visibility = Visibility.Collapsed;
+        if (useCache && _libCache.Find(section, UserData) is { } cached)
+        {
+            SetLibrary(cached);
+            return;
+        }
+
+        StatusText.Text = $"讀取 {section.Name} 中…";
+        var store = _libCache.Watch(section, UserData);
         Library lib;
         try
         {
@@ -184,6 +195,7 @@ public partial class MainWindow : Window
             if (version == _loadVersion) StatusText.Text = "讀取失敗：" + ex.Message;
             return;
         }
+        store(lib); // 途中切走了也存起來，切回來不用再讀一次
         if (version != _loadVersion) return; // 讀取途中又切換了區塊
         SetLibrary(lib);
     }
@@ -667,17 +679,33 @@ public partial class MainWindow : Window
 
     private void FilterTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
-        if (e.NewValue is FilterNode n && n != _filter)
+        if (e.NewValue is FilterNode n) ChangeFilter(n);
+    }
+
+    /// <summary>
+    /// 程式裡要選取節點時都走這裡：捲到畫面外的節點沒有容器，
+    /// 只改 <see cref="FilterNode.IsSelected"/> 樹不會知道，清單不會跟著切換。
+    /// </summary>
+    private void SelectNode(FilterNode node)
+    {
+        ChangeFilter(node);
+        node.IsSelected = true;
+    }
+
+    /// <summary>左側換到另一個節點：記進瀏覽歷史並重新篩選清單。</summary>
+    private void ChangeFilter(FilterNode node)
+    {
+        if (node == _filter) return;
+        if (_filter != null)
         {
-            if (_filter != null)
-            {
-                _backHistory.Push(_filter.Key);
-                _forwardHistory.Clear();
-            }
-            _filter = n;
-            Section.LastFilter = n.Key;
-            RefreshView();
+            _backHistory.Push(_filter.Key);
+            _forwardHistory.Clear();
+            // 原本的節點沒有容器時樹不會幫它取消選取，之後捲到它會把選取搶回去
+            _filter.IsSelected = false;
         }
+        _filter = node;
+        Section.LastFilter = node.Key;
+        RefreshView();
     }
 
     private bool _treeFirstClick;
@@ -747,12 +775,34 @@ public partial class MainWindow : Window
             if (_filter != null) to.Push(_filter.Key);
             foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
             // 先換掉 _filter，讓 SelectedItemChanged 不把這次切換記進歷史
+            if (_filter != null) _filter.IsSelected = false;
             _filter = node;
             Section.LastFilter = node.Key;
             node.IsSelected = true;
+            // 樹有焦點時捲到選取的節點；畫面外的節點沒有容器，樹自己捲不過去
+            if (FilterTree.IsKeyboardFocusWithin) ScrollTreeTo(path);
             RefreshView();
             return;
         }
+    }
+
+    /// <summary>捲到樹裡的節點：樹是虛擬化的，要一層一層把容器建出來。</summary>
+    private void ScrollTreeTo(IEnumerable<FilterNode> path)
+    {
+        ItemsControl parent = FilterTree;
+        foreach (var node in path)
+        {
+            parent.UpdateLayout();
+            if (parent.FindDescendant<VirtualizingStackPanel>() is not { } panel) return;
+            if (parent.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem)
+            {
+                panel.BringIndexIntoViewPublic(parent.Items.IndexOf(node));
+                parent.UpdateLayout();
+            }
+            if (parent.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem item) return;
+            parent = item;
+        }
+        parent.BringIntoView();
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -793,7 +843,7 @@ public partial class MainWindow : Window
         {
             var q = TreeSearchBox.Text.Trim();
             var hit = _filterRoots.SelectMany(r => r.SelfAndDescendants()).FirstOrDefault(n => MatchesTreeSearch(n, q));
-            if (hit != null) hit.IsSelected = true;
+            if (hit != null) SelectNode(hit);
         }
         else if (e.Key == Key.Down)
         {
@@ -1114,7 +1164,7 @@ public partial class MainWindow : Window
         if (path == null) return;
         foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
         SearchBox.Text = "";
-        path[^1].IsSelected = true;
+        SelectNode(path[^1]);
     }
 
     private static List<FilterNode>? FindNodePath(IEnumerable<FilterNode> nodes, string key)
@@ -1470,17 +1520,12 @@ public partial class MainWindow : Window
         if (addedToTarget && target != _filter && FindNodePath(_filterRoots, target!.Key) is { } targetPath)
         {
             foreach (var n in targetPath.Take(targetPath.Count - 1)) n.IsExpanded = true;
-            targetPath[^1].IsSelected = true;
+            SelectNode(targetPath[^1]);
         }
 
         // 匯入的卡如果被目前的篩選擋住，就切回全部
         var imported = results.Select(r => r.Card).Distinct().ToList();
-        if (_filter != null && imported.Any(c => !_filter.Match(c)))
-        {
-            var all = _filterRoots.First();
-            all.IsSelected = true;
-            _filter = all;
-        }
+        if (_filter != null && imported.Any(c => !_filter.Match(c))) SelectNode(_filterRoots.First());
         if (imported.Count > 0) SearchBox.Text = "";
         CardList.SelectedItems.Clear();
         RefreshView();
@@ -2102,7 +2147,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 清單用 ScrollUnit="Pixel"、分類樹沒有虛擬化，兩者的捲動位置都是像素
+        // 清單和分類樹都用 ScrollUnit="Pixel"，捲動位置都是像素
         SmoothScroller.ScrollByWheel(sv, e.Delta);
     }
 
@@ -2114,7 +2159,7 @@ public partial class MainWindow : Window
         _backHistory.Clear();
         _forwardHistory.Clear();
         _filterRoots = [];
-        _ = LoadSectionAsync();
+        _ = LoadSectionAsync(useCache: true);
     }
 
     private void Reload_Click(object sender, RoutedEventArgs e) => _ = LoadSectionAsync();
@@ -2159,6 +2204,8 @@ public partial class MainWindow : Window
         _categoryWindow = null;
         if (!dlg.Saved) return;
         SaveSettings();
+        // 類別改名、換資料夾時檔案不一定有變動，存著的結果照舊的設定讀的，不能再用
+        _libCache.Clear();
         // 類別資料夾可能搬過了，不算程式外的變更
         if (_lib != null)
         {

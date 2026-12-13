@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json.Nodes;
 using KK_CardManager.Core;
 using KK_CardManager.Tests.TestUtil;
 
@@ -199,6 +200,45 @@ public sealed class LibrarySnapshotTests : IDisposable
         _backups.Cleanup(TimeSpan.FromDays(14));
         Assert.Single(Directory.GetFiles(_backups.Dir, "*.png"));
         Assert.Single(Directory.GetFiles(_backups.Dir, "*.txt"));
+    }
+
+    /// <summary>存一份舊版格式的快照再讀回來：沒有版本欄位，識別碼是「0:檔案索引低 32 位元放在高位」。</summary>
+    private LibrarySnapshot LegacySnapshot(string root)
+    {
+        var snap = LibrarySnapshot.Take(root);
+        snap.Files = snap.Files.Values.ToDictionary(
+            r => $"00000000:{(HardLink.GetKey(r.Paths[0]).Index & 0xFFFFFFFF) << 32:X16}");
+        var dir = _tmp["snapshots"];
+        snap.Save(dir, root);
+        var file = Assert.Single(Directory.GetFiles(dir));
+        var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        Assert.True(json.Remove(nameof(LibrarySnapshot.Version)));
+        File.WriteAllText(file, json.ToJsonString());
+        return LibrarySnapshot.Load(dir, root)!;
+    }
+
+    [Fact]
+    public void 舊版快照和沒變的資料夾比對不出東西()
+    {
+        var (lib, _) = TaggedCard();
+        var old = LegacySnapshot(lib.Root);
+        var now = LibrarySnapshot.Take(lib.Root);
+
+        Assert.Equal(0, old.Version);
+        Assert.NotEqual(old.Files.Keys.Order(), now.Files.Keys.Order());
+        Assert.Empty(LibrarySnapshot.Diff(old, now, _backups, _history.Blobs));
+    }
+
+    [Fact]
+    public void 舊版快照之後的變更照樣找得到()
+    {
+        var (lib, card) = TaggedCard();
+        var old = LegacySnapshot(lib.Root);
+        File.Delete(card.Paths[1]);
+        _tmp.Write(@"UserData\chara\female\遊戲存的.png", FakeCard.Chara("新", "角色"));
+
+        var entry = Detect(lib, old);
+        Assert.Equal("在程式外新增 1 張、搬動 1 張", entry.Description);
     }
 
     [Fact]

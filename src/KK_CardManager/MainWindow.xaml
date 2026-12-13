@@ -111,7 +111,10 @@
                             <TextBlock x:Name="TreeSearchHint" Text="搜尋 tag" Style="{StaticResource SearchHintStyle}" />
                         </Grid>
                     </DockPanel>
+                    <!-- 只建出看得到的節點：項目有幾百個時整棵建出來，切換區塊會卡住。
+                         不用 Recycling，容器換給別的節點時雙向綁定的選取、展開狀態會跑掉 -->
                     <TreeView x:Name="FilterTree" SelectedItemChanged="FilterTree_SelectedItemChanged"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
                               PreviewMouseRightButtonDown="FilterTree_PreviewMouseRightButtonDown"
                               DragOver="FilterTree_DragOver" DragLeave="FilterTree_DragLeave" Drop="FilterTree_Drop"
                               PreviewMouseLeftButtonDown="FilterTree_PreviewMouseLeftButtonDown"

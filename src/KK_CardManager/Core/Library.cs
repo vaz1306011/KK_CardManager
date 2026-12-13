@@ -399,6 +399,24 @@ public sealed class Library
         list.Sort(StringComparer.CurrentCultureIgnoreCase);
     }
 
+    /// <summary>
+    /// 建立空的子分類資料夾：<paramref name="parent"/> 是上層項目，null 代表直接建在類別底下。傳回新的項目路徑。
+    /// </summary>
+    public string CreateItem(CategoryConfig cat, string? parent, string name)
+    {
+        var item = FileUtil.CheckItemPath(name);
+        if (parent != null) item = Path.Combine(parent, item);
+        var display = item.Replace('\\', '/');
+        var dir = Path.Combine(CategoryDir(cat), item);
+        if (cat.Folder.Length == 0 && IsReservedTopFolder(item)
+            || FavoriteDir != null && (IsUnder(dir, FavoriteDir) || IsUnder(dir, ItemFavoriteDir(cat)!)))
+            throw new InvalidOperationException($"「{display}」是保留的資料夾名稱");
+        if (Path.Exists(dir)) throw new InvalidOperationException($"已經有「{display}」了");
+        EnsureDir(dir);
+        AddItem(cat, item);
+        return item;
+    }
+
     /// <summary>項目本身或它底下子資料夾的 tag。</summary>
     private static bool IsItemOrChild(string tag, string item) =>
         tag.Equals(item, StringComparison.OrdinalIgnoreCase)

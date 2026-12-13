@@ -278,6 +278,34 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void 新增子分類會建立空資料夾()
+    {
+        var lib = TestLibrary.Load(_tmp);
+        var work = lib.Cat("作品");
+
+        Assert.Equal("#遊戲", lib.CreateItem(work, null, " #遊戲 "));
+        Assert.Equal(@"#遊戲\某作品", lib.CreateItem(work, "#遊戲", "某作品"));
+        Assert.True(Directory.Exists(Path.Combine(lib.CategoryDir(work), "#遊戲", "某作品")));
+        Assert.Equal(["#遊戲", @"#遊戲\某作品"], lib.Items["作品"]);
+        Assert.Equal(["#遊戲", @"#遊戲\某作品"], Reload().Items["作品"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a:b")]
+    [InlineData("甲")]
+    [InlineData("#Fevorite")]
+    public void 不能新增的子分類名稱(string name)
+    {
+        var lib = TestLibrary.Load(_tmp);
+        var author = lib.Cat("作者");
+        lib.CreateItem(author, null, "甲");
+
+        Assert.Throws<InvalidOperationException>(() => lib.CreateItem(author, null, name));
+        Assert.Equal(["甲"], lib.Items["作者"]);
+    }
+
+    [Fact]
     public void 刪除項目時資料夾裡有其他檔案就保留資料夾()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

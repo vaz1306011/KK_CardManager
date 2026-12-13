@@ -230,6 +230,15 @@ public sealed class CardHistoryTests : IDisposable
     }
 
     [Fact]
+    public void 新增子分類復原時拿掉新建的資料夾()
+    {
+        var (lib, _) = TestLibrary.WithOneCard(_tmp);
+        var work = lib.Cat("作品");
+        RoundTrip(lib, () => Do(lib, "新增子分類", [], () => lib.CreateItem(work, null, @"#遊戲\某作品"),
+            dirs: lib.CategoryDir(work)));
+    }
+
+    [Fact]
     public void 項目改名復原()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

@@ -1337,6 +1337,10 @@ public partial class MainWindow : Window
 
         static void Show(UIElement el, bool visible) => el.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
+        // 子分類可以加在類別底下，也可以加在項目底下
+        bool canAdd = isItem || cat != null;
+        Show(ItemAddMenu, canAdd);
+        if (canAdd) ItemAddMenu.Header = $"在「{node!.Label}」新增子分類…";
         bool canFav = isItem && lib!.FavoriteDir != null;
         Show(ItemFavMenu, canFav);
         if (canFav)
@@ -1365,6 +1369,40 @@ public partial class MainWindow : Window
         : _menuNode is { Category: { } cat, Item: { } item } ? Path.Combine(_lib.CategoryDir(cat), item)
         : CategoryNodeConfig(_menuNode) is { } c ? _lib.CategoryDir(c)
         : null;
+
+    private async void ItemAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var node = _menuNode;
+        if (_lib == null || node == null || (node.Category ?? CategoryNodeConfig(node)) is not { } cat) return;
+        var lib = _lib;
+        var parent = node.Item;
+        var where = parent == null ? cat.Name : $"{cat.Name}「{parent.Replace('\\', '/')}」";
+        var name = await Dialog.InputAsync(this, $"在{where}底下新增子分類：", Title, "");
+        if (string.IsNullOrWhiteSpace(name) || _lib != lib || (parent != null && !ItemStillExists(lib, cat, parent))) return;
+
+        string? item = null;
+        try
+        {
+            Record($"在{where}新增子分類「{name.Trim()}」", [], () => item = lib.CreateItem(cat, parent, name),
+                dirs: [lib.CategoryDir(cat)]);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "新增失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            return;
+        }
+        if (item == null) return;
+
+        foreach (var p in _pickers) SetPickerItems(p);
+        UpdatePickerValues();
+        AddTreeItems(cat);
+        // 展開上層並捲到新的子分類，不改變目前的篩選
+        if (FindNodePath(_filterRoots, $"item:{cat.Name}:{item}") is { } path)
+        {
+            foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+            ScrollTreeTo(path);
+        }
+    }
 
     private async void ItemDelete_Click(object sender, RoutedEventArgs e)
     {

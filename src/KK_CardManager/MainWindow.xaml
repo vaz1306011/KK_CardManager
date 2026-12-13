@@ -122,6 +122,7 @@
                               PreviewMouseWheel="Wheel_PreviewMouseWheel">
                         <TreeView.ContextMenu>
                             <ContextMenu>
+                                <MenuItem x:Name="ItemAddMenu" Click="ItemAdd_Click" />
                                 <MenuItem x:Name="ItemFavMenu" Click="ItemFav_Click" />
                                 <MenuItem x:Name="ItemOpenMenu" Header="開啟資料夾" Click="ItemOpen_Click" />
                                 <MenuItem x:Name="ItemRenameMenu" Click="ItemRename_Click" />

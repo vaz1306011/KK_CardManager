@@ -43,6 +43,17 @@ public sealed class FilterNode : INotifyPropertyChanged
         set { _isSelected = value; OnPropertyChanged(nameof(IsSelected)); }
     }
 
+    /// <summary>按住 Ctrl 加選的節點（主要選取的節點仍由樹本身的選取狀態表示）。</summary>
+    private bool _isMultiSelected;
+    public bool IsMultiSelected
+    {
+        get => _isMultiSelected;
+        set { if (_isMultiSelected != value) { _isMultiSelected = value; OnPropertyChanged(nameof(IsMultiSelected)); } }
+    }
+
+    /// <summary>可以按住 Ctrl 和其他節點一起選的節點：類別底下的項目和「（未設定）」。</summary>
+    public bool IsMultiSelectable => Item != null || Key.StartsWith("none:");
+
     private bool _isExpanded;
     public bool IsExpanded
     {

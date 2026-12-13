@@ -18,7 +18,7 @@ The folder structure itself is the tag data. There is no separate database, so t
 - **Item**: a subfolder inside a category folder; items can be nested (for example `作品\#遊戲\SomeWork`)
 - **Tag**: a card has a tag when it has a hard link in `Category\Item\`
 - All locations of the same card are hard links to one physical file, so they take no extra space
-- Cards without any tag go to the unsorted folder (`temp` by default)
+- Cards without any tag go to the unsorted folder (`new` by default)
 - **Favorites**: the favorites folder (`作者\#Fevorite` by default) is not an author item but a separate mark
   - A card with a hard link in the favorites folder is a favorite card. Toggle it from the ★ column (Ctrl+D); changing the author doesn't affect it
   - A junction pointing to an item folder, inside the same-named favorites folder of that item's category (for example `作者\#Fevorite` or `作品\#Fevorite`), is a favorite item (for example a favorite author or work). Toggle it by right-clicking the item on the left. Favorite items of other categories that used to be in `作者\#Fevorite` are moved automatically

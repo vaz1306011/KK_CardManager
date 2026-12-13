@@ -119,6 +119,45 @@ public sealed class Library
 
     public string CategoryDir(CategoryConfig cat) => Combine(Root, cat.Folder);
 
+    #region 類別
+
+    /// <summary>新增類別：在區塊根目錄建立同名資料夾；已經有這個資料夾時直接沿用，裡面的子資料夾就是項目。</summary>
+    public CategoryConfig AddCategory(string name)
+    {
+        name = CategoryRename.CheckName(name);
+        var folder = FileUtil.CheckItemPath(name);
+        if (Categories.Any(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                || c.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"已經有「{name}」這個分類了");
+        if (folder.Equals(Section.InboxFolder, StringComparison.OrdinalIgnoreCase)
+            || folder.Equals(Section.EffectiveFavoriteFolder, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"「{name}」是保留的資料夾名稱");
+        EnsureDir(Combine(Root, folder));
+        var cat = new CategoryConfig { Name = name, Folder = folder };
+        Section.Categories = [.. Categories, cat];
+        ReloadCategories();
+        return cat;
+    }
+
+    /// <summary>刪除類別：只從設定拿掉，資料夾和裡面的卡片都不動。</summary>
+    public void RemoveCategory(CategoryConfig cat)
+    {
+        Section.Categories = Categories.Where(c => c != cat).ToList();
+        Items.Remove(cat.Name);
+        ReloadCategories();
+    }
+
+    /// <summary>類別增減後，重新整理項目、最愛項目和卡片的 tag。</summary>
+    private void ReloadCategories()
+    {
+        foreach (var cat in Categories) Items[cat.Name] = ScanItems(cat);
+        _favoriteItems.Clear();
+        ScanFavoriteItems();
+        foreach (var card in Cards) RebuildTags(card);
+    }
+
+    #endregion
+
     private List<string> ScanItems(CategoryConfig cat)
     {
         var dir = CategoryDir(cat);

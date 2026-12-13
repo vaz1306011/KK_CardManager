@@ -31,8 +31,8 @@ The folder structure itself is the tag data. There is no separate database, so t
 - Filter by category / item on the left. An item includes the cards in its subfolders, and the tree has its own search box
 - Drag the selected cards onto an item on the left to tag them with it, or onto "favorite cards" to favorite them; hovering over a collapsed item expands it
 - Right-click an item on the left: toggle favorite, open the folder, rename it (card tags and favorites are updated too), open / edit its website, delete it
-- Right-click a category on the left: open its folder, rename it (the folder is renamed too when it has the same name); the menu only lists what you can do
-- Right-click a category or item on the left to add a subcategory under it
+- Right-click a category on the left: open its folder, rename it (the folder is renamed too when it has the same name), delete it (its folder and cards are kept); the menu only lists what you can do
+- Right-click a category or item on the left to add a subcategory under it; right-click empty space in the left tree to add a category
 - Right-click a card:
   - Edit tags, find cards with the same tag
   - Rename the file (F2): every hard link of the card is renamed together
@@ -44,7 +44,7 @@ The folder structure itself is the tag data. There is no separate database, so t
 - Websites of character cards are matched from the file name automatically, for example `KK_014000.png` → bepis db and `125552181_p4.png` → pixiv. You can also set or clear them by hand
   - The URL is stored in an NTFS alternate data stream of the file, so the card content isn't changed and the URL follows the card through renames, moves and hard links
 - Drop cards or folders to import them: if an identical card already exists it is selected instead; new cards go to the unsorted folder, and are also added to the item (or the favorite cards) currently selected on the left, or to the item you drop them on
-- Category settings: adding a category creates a folder with the same name in the game folder
+- "類別設定" (category settings): the test folder, the favorites folder, and how the card menu shows "尋找相同" (find same)
 - Sections: female characters, male characters, scenes, coordinates (outfits)
 - Deleting a card moves all of its locations to the Recycle Bin
 - History: every action that changes cards (tags, favorites, the test folder, renaming files, changing the character name, KK / KKS conversion, outfit order, websites, deleting, importing, and renaming / deleting / favoriting items or setting their website) is recorded. Ctrl+Z undoes and Ctrl+Y redoes; "歷史紀錄…" (history) at the top lists the last 20 actions, and clicking one goes back to before it (undone actions are faded; clicking one redoes up to it). The history survives restarting the app

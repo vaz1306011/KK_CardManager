@@ -306,6 +306,50 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void 新增分類會建立資料夾_沿用裡面已有的項目()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        _tmp.Write(Path.Combine(lib.Root, "系列", "甲", "a.png"), File.ReadAllBytes(card.Paths[0]));
+        lib = Reload();
+
+        var cat = lib.AddCategory(" 系列 ");
+
+        Assert.Equal(["作者", "作品", "系列"], lib.Categories.Select(c => c.Name));
+        Assert.Equal(["甲"], lib.Items["系列"]);
+        Assert.Contains(lib.Cards, c => c.TagsOf("系列").Count > 0);
+        Assert.True(Directory.Exists(lib.CategoryDir(cat)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a/b")]
+    [InlineData("a,b")]
+    [InlineData("作者")]
+    [InlineData("new")]
+    public void 不能新增的分類名稱(string name)
+    {
+        var lib = TestLibrary.Load(_tmp);
+        Assert.Throws<InvalidOperationException>(() => lib.AddCategory(name));
+        Assert.Equal(["作者", "作品"], lib.Categories.Select(c => c.Name));
+    }
+
+    [Fact]
+    public void 刪除分類只從清單拿掉()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
+
+        lib.RemoveCategory(author);
+
+        Assert.Equal(["作品"], lib.Categories.Select(c => c.Name));
+        Assert.Empty(card.TagsOf("作者"));
+        Assert.True(Directory.Exists(Path.Combine(lib.Root, "作者", "甲")));
+        lib.AddCategory("作者");
+        Assert.Equal(["甲"], card.TagsOf("作者"));
+    }
+
+    [Fact]
     public void 刪除項目時資料夾裡有其他檔案就保留資料夾()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

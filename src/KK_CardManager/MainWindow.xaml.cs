@@ -1337,10 +1337,10 @@ public partial class MainWindow : Window
 
         static void Show(UIElement el, bool visible) => el.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
-        // 子分類可以加在類別底下，也可以加在項目底下
-        bool canAdd = isItem || cat != null;
+        // 點在空白處時只有「新增分類」；子分類可以加在類別底下，也可以加在項目底下
+        bool canAdd = node == null ? lib != null : isItem || cat != null;
         Show(ItemAddMenu, canAdd);
-        if (canAdd) ItemAddMenu.Header = $"在「{node!.Label}」新增子分類…";
+        if (canAdd) ItemAddMenu.Header = node == null ? "新增分類…" : $"在「{node.Label}」新增子分類…";
         bool canFav = isItem && lib!.FavoriteDir != null;
         Show(ItemFavMenu, canFav);
         if (canFav)
@@ -1355,9 +1355,10 @@ public partial class MainWindow : Window
         Show(ItemOpenUrlMenu, url != null);
         ItemOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         Show(ItemEditUrlMenu, isItem);
-        Show(ItemMenuSeparator, isItem);
-        Show(ItemDeleteMenu, isItem);
-        if (isItem) ItemDeleteMenu.Header = $"刪除「{node!.Label}」…";
+        bool canDelete = isItem || cat != null;
+        Show(ItemMenuSeparator, canDelete);
+        Show(ItemDeleteMenu, canDelete);
+        if (canDelete) ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : $"刪除分類「{cat!.Name}」…";
 
         if (FilterTree.ContextMenu.Items.OfType<MenuItem>().All(m => m.Visibility != Visibility.Visible))
             e.Handled = true;
@@ -1373,7 +1374,12 @@ public partial class MainWindow : Window
     private async void ItemAdd_Click(object sender, RoutedEventArgs e)
     {
         var node = _menuNode;
-        if (_lib == null || node == null || (node.Category ?? CategoryNodeConfig(node)) is not { } cat) return;
+        if (node == null)
+        {
+            await AddCategoryAsync();
+            return;
+        }
+        if (_lib == null || (node.Category ?? CategoryNodeConfig(node)) is not { } cat) return;
         var lib = _lib;
         var parent = node.Item;
         var where = parent == null ? cat.Name : $"{cat.Name}「{parent.Replace('\\', '/')}」";
@@ -1404,8 +1410,51 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task AddCategoryAsync()
+    {
+        if (_lib is not { } lib) return;
+        var name = await Dialog.InputAsync(this, $"在{lib.Section.Name}新增分類：", Title, "");
+        if (string.IsNullOrWhiteSpace(name) || _lib != lib) return;
+
+        CategoryConfig cat;
+        try
+        {
+            cat = lib.AddCategory(name);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "新增失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            return;
+        }
+        await ReloadAfterCategoryChangeAsync();
+        if (FindNodePath(_filterRoots, "cat:" + cat.Name) is { } path)
+        {
+            path[^1].IsExpanded = true;
+            ScrollTreeTo(path);
+        }
+    }
+
+    private async Task DeleteCategoryAsync(CategoryConfig cat)
+    {
+        if (_lib is not { } lib) return;
+        var msg = $"要刪除分類「{cat.Name}」嗎？\n\n只會從清單拿掉，資料夾和裡面的卡片都不會刪除。\n"
+                  + (cat.Folder.Equals(cat.Name, StringComparison.OrdinalIgnoreCase)
+                      ? "之後新增同名的分類就會回來。"
+                      : $"它用的是{(cat.Folder.Length == 0 ? "區塊根目錄" : $"「{cat.Folder}」資料夾")}，和分類名稱不同，刪掉後沒辦法在程式裡加回來。");
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK
+            || _lib != lib || !lib.Categories.Contains(cat))
+            return;
+        lib.RemoveCategory(cat);
+        await ReloadAfterCategoryChangeAsync();
+    }
+
     private async void ItemDelete_Click(object sender, RoutedEventArgs e)
     {
+        if (CategoryNodeConfig(_menuNode) is { } category)
+        {
+            await DeleteCategoryAsync(category);
+            return;
+        }
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
         var lib = _lib;
         var all = _lib.CardsInItem(cat, item);
@@ -2480,7 +2529,7 @@ public partial class MainWindow : Window
             catch (Exception) { }
             finally { _snapshotGate.Release(); }
         }
-        _ = LoadSectionAsync();
+        await LoadSectionAsync();
     }
 
     /// <summary>

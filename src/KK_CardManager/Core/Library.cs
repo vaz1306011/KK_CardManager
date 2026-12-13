@@ -428,15 +428,17 @@ public sealed class Library
     }
 
     /// <summary>
-    /// 把卡片在某類別的項目換成 <paramref name="to"/>：先加上新項目，再拿掉 <paramref name="from"/>（含底下子資料夾）的 tag；
+    /// 把卡片在某類別的項目換成 <paramref name="to"/>：先加上新項目，再拿掉 <paramref name="from"/> 裡的項目
+    /// （只拿掉那些項目本身，底下子資料夾的 tag 保留，和左側項目只顯示直接放在裡面的卡片一致）；
     /// <paramref name="from"/> 是 null 時拿掉這個類別其他所有 tag。先加再拿，卡片不會先被放回未分類資料夾。
     /// </summary>
-    public void MoveTag(Card card, CategoryConfig cat, string? from, string to)
+    public void MoveTag(Card card, CategoryConfig cat, IReadOnlyCollection<string>? from, string to)
     {
         AddTag(card, cat, to);
         to = FileUtil.CheckItemPath(to);
         foreach (var t in card.TagsOf(cat.Name).ToList())
-            if (!t.Equals(to, StringComparison.OrdinalIgnoreCase) && (from == null || IsItemOrChild(t, from)))
+            if (!t.Equals(to, StringComparison.OrdinalIgnoreCase)
+                && (from == null || from.Any(f => t.Equals(f, StringComparison.OrdinalIgnoreCase))))
                 RemoveTag(card, cat, t);
     }
 

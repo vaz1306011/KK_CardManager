@@ -1832,7 +1832,7 @@ public partial class MainWindow : Window
         var (scopeCat, scopeItem) = FilterScope();
         var from = scopeCat?.Name == cat.Name ? scopeItem : null;
         Record($"移到{cat.Name}「{item.Replace('\\', '/')}」{CountText(cards)}", cards,
-            () => ChangeTags(cat, cards, c => lib.MoveTag(c, cat, from, item), true));
+            () => ChangeTags(cat, cards, c => lib.MoveTag(c, cat, from == null ? null : [from], item), true));
     }
 
     #endregion

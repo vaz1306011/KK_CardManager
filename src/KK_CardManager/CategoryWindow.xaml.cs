@@ -79,10 +79,7 @@ public partial class CategoryWindow : Window
             var cats = new List<CategoryConfig>();
             foreach (var r in _rows.Where(r => r.Name.Trim().Length > 0 || r.Folder.Trim().Length > 0))
             {
-                var name = r.Name.Trim();
-                if (name.Length == 0) throw new InvalidOperationException("類別名稱不能是空的");
-                if (name.IndexOfAny(['[', ']', ',', '/', '\\']) >= 0)
-                    throw new InvalidOperationException($"類別名稱不能包含 [ ] , / \\：{name}");
+                var name = CategoryRename.CheckName(r.Name);
                 var f = r.Folder.Trim();
                 var folder = f == "." ? "" : FileUtil.CheckItemPath(f.Length == 0 ? name : f);
                 cats.Add(new CategoryConfig { Name = name, Folder = folder });

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using KK_CardManager.Core;
 using KK_CardManager.Tests.TestUtil;
 
@@ -129,9 +130,26 @@ public sealed class CardIndexTests : IDisposable
     public void 快取檔壞掉時重新讀()
     {
         var (lib, _, _) = TwoLinks();
-        foreach (var f in Directory.EnumerateFiles(Path.Combine(AppPaths.LocalData, "scan-cache")))
-            File.WriteAllText(f, "壞掉");
+        // 只動這個區塊的：快取資料夾是所有測試共用的，別的測試可能正在寫它們自己的
+        var cache = CardIndex.CacheFileFor(lib.Root);
+        Assert.True(File.Exists(cache));
+        File.WriteAllText(cache, "壞掉");
         Assert.Equal("春野 櫻", Reload().GameName);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetVolumeInformationW(string root, IntPtr name, int nameSize, out uint serial,
+        out uint maxComponent, out uint flags, IntPtr fileSystem, int fileSystemSize);
+
+    [Fact]
+    public void 識別碼是磁碟序號和完整的檔案索引()
+    {
+        var path = _tmp.Write(Path.Combine("one", "a.png"), [1]);
+        Assert.True(GetVolumeInformationW(Path.GetPathRoot(path)!, IntPtr.Zero, 0, out var serial, out _, out _, IntPtr.Zero, 0));
+        // 資料夾清單是另一個 API，拿到的檔案索引要一樣
+        var entry = Assert.Single(DirectoryScan.Png(_tmp["one"]));
+
+        Assert.Equal(new FileKey(serial, entry.Index), HardLink.GetKey(path));
     }
 
     [Fact]
@@ -153,6 +171,7 @@ public sealed class CardIndexTests : IDisposable
         Assert.Equal(1002, entries.Count);
         Assert.Contains(entries, e => e.Path == a);
         Assert.Contains(entries, e => e.Path == b && e.Size == 2);
-        Assert.All(entries, e => Assert.Equal(HardLink.GetKey(e.Path), HardLink.KeyOfFileId(e.Index)));
+        var volume = HardLink.GetVolume(root);
+        Assert.All(entries, e => Assert.Equal(HardLink.GetKey(e.Path), HardLink.KeyOfFileId(volume, e.Index)));
     }
 }

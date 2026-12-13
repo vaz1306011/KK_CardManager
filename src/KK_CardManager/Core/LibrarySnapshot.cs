@@ -21,6 +21,12 @@ public sealed class FileRecord
 /// </summary>
 public sealed class LibrarySnapshot
 {
+    /// <summary>檔案識別碼的算法改了就加一，舊快照比對前要先轉換（<see cref="Matching"/>）。</summary>
+    private const int CurrentVersion = 1;
+
+    /// <summary>舊版存的快照沒有這個欄位，讀出來是 0。</summary>
+    public int Version { get; set; }
+
     public DateTime TakenUtc { get; set; }
 
     /// <summary>檔案識別碼（磁碟序號:檔案索引）→ 檔案。</summary>
@@ -28,7 +34,7 @@ public sealed class LibrarySnapshot
 
     public static LibrarySnapshot Take(string root)
     {
-        var snap = new LibrarySnapshot { TakenUtc = DateTime.UtcNow };
+        var snap = new LibrarySnapshot { Version = CurrentVersion, TakenUtc = DateTime.UtcNow };
         if (!Directory.Exists(root)) return snap;
         // 讀不到的檔案（例如正在寫入）不在 Files 裡，下次再看
         var index = CardIndex.Scan(root);
@@ -52,6 +58,34 @@ public sealed class LibrarySnapshot
         index.Save();
         foreach (var rec in snap.Files.Values) rec.Paths.Sort(StringComparer.OrdinalIgnoreCase);
         return snap;
+    }
+
+    /// <summary>
+    /// 把這份（現在的）快照換成和 <paramref name="old"/> 一樣的識別碼，才能互相比對。
+    /// 版本 0 的識別碼讀錯欄位：磁碟序號一定是 0，檔案索引只有低 32 位元、放在高位。
+    /// </summary>
+    public LibrarySnapshot Matching(LibrarySnapshot old)
+    {
+        if (old.Version >= CurrentVersion) return this;
+        var result = new LibrarySnapshot { Version = old.Version, TakenUtc = TakenUtc };
+        foreach (var (key, rec) in Files)
+        {
+            var index = Convert.ToUInt64(key[(key.IndexOf(':') + 1)..], 16);
+            var legacy = $"{0:X8}:{index << 32:X16}";
+            // 只有低 32 位元相同的檔案，舊版當成同一個，這裡照樣合併
+            if (result.Files.TryGetValue(legacy, out var merged))
+                merged.Paths = [.. merged.Paths.Concat(rec.Paths).Order(StringComparer.OrdinalIgnoreCase)];
+            else
+                result.Files[legacy] = new FileRecord
+                {
+                    Paths = [.. rec.Paths],
+                    Size = rec.Size,
+                    WriteUtc = rec.WriteUtc,
+                    CreateUtc = rec.CreateUtc,
+                    ReadOnly = rec.ReadOnly,
+                };
+        }
+        return result;
     }
 
     private static string FileFor(string dir, string root) =>
@@ -89,6 +123,7 @@ public sealed class LibrarySnapshot
     /// </summary>
     public static List<CardChange> Diff(LibrarySnapshot old, LibrarySnapshot now, GameBackups? backups, BlobStore blobs)
     {
+        now = now.Matching(old);
         var changes = new List<CardChange>();
         var gone = old.Files.Where(f => !now.Files.ContainsKey(f.Key)).Select(f => f.Value).ToList();
         var added = now.Files.Where(f => !old.Files.ContainsKey(f.Key)).Select(f => f.Value).ToList();

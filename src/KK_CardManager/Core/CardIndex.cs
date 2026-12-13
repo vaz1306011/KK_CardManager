@@ -74,7 +74,7 @@ public sealed class CardIndex
         _data = data;
     }
 
-    private static string CacheFileFor(string root) => Path.Combine(AppPaths.LocalData, "scan-cache",
+    internal static string CacheFileFor(string root) => Path.Combine(AppPaths.LocalData, "scan-cache",
         Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(root).ToUpperInvariant())))[..16] + ".json");
 
     public static CardIndex Scan(string root)
@@ -83,11 +83,12 @@ public sealed class CardIndex
         var entries = DirectoryScan.Png(root);
         var old = Load(cacheFile) is { Version: Version } d ? d : new Data();
         var index = new CardIndex(cacheFile, new Data { Version = Version });
-        index.Read(entries, old);
+        // 清單不跟進 junction，所有檔案都和區塊資料夾在同一個磁碟
+        index.Read(entries, old, HardLink.GetVolume(root));
         return index;
     }
 
-    private void Read(List<DirectoryEntry> entries, Data old)
+    private void Read(List<DirectoryEntry> entries, Data old, uint volume)
     {
         // 有任何一個位置是新的、改過的、不見的，那張卡就要重新讀
         var changed = new HashSet<ulong>();
@@ -132,7 +133,7 @@ public sealed class CardIndex
                 }
                 _data.Cards[e.Index] = record;
             }
-            Files.Add(new IndexedFile(e.Path, HardLink.KeyOfFileId(e.Index), e.Index, record.Size,
+            Files.Add(new IndexedFile(e.Path, HardLink.KeyOfFileId(volume, e.Index), e.Index, record.Size,
                 record.WriteUtc, record.CreateUtc, record.ReadOnly));
         }
     }

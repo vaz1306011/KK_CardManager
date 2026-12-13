@@ -66,6 +66,20 @@ public sealed class FilterNode : INotifyPropertyChanged
         set { _isDropTarget = value; OnPropertyChanged(nameof(IsDropTarget)); }
     }
 
+    /// <summary>
+    /// 選到某個項目（或「（未設定）」）時，那個類別的欄位如果每張卡都只是重複選到的項目，就不用顯示；
+    /// 回傳那個欄位的 key，沒有時回傳 null。有卡片在子項目或同時掛了別的項目時內容不一樣，照常顯示。
+    /// </summary>
+    public string? RedundantColumn(IEnumerable<Card> cards)
+    {
+        var category = Category?.Name ?? (Key.StartsWith("none:") ? Key["none:".Length..] : null);
+        if (category == null) return null;
+        var expected = Item?.Replace('\\', '/') ?? "";
+        return cards.Where(Match).All(c => c[category].Equals(expected, StringComparison.OrdinalIgnoreCase))
+            ? "cat:" + category
+            : null;
+    }
+
     public IEnumerable<FilterNode> SelfAndDescendants() =>
         Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
 

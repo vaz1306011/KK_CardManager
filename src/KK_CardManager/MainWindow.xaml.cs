@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private FilterNode? _filter;
     private readonly List<TagPicker> _pickers = [];
     private GridViewColumn? _thumbColumn;
+    /// <summary>左側選到某個作者 / 作品時暫時藏起來的欄位，沒有時為 null；不寫進設定。</summary>
+    private string? _redundantColumn;
     private string _sortKey = "imported";
     private bool _sortDesc = true;
     private int _loadVersion;
@@ -196,6 +198,7 @@ public partial class MainWindow : Window
 
         // 先建欄位，才知道上次排序的欄位（最愛、tag 類別）這個區塊還有沒有
         (_sortKey, _sortDesc) = (Section.SortKey, Section.SortDesc);
+        _redundantColumn = null; // 左側樹還沒建好，RefreshView 時再決定
         BuildColumns();
         if (!_allColumns.Any(c => c.Header is GridViewColumnHeader { Tag: string k } && k == _sortKey))
         {
@@ -297,7 +300,8 @@ public partial class MainWindow : Window
             Columns.Columns.Clear();
             AddColumns();
             _allColumns = Columns.Columns.ToList();
-            foreach (var col in _allColumns.Where(c => Section.HiddenColumns.Contains(ColumnKey(c) ?? "")))
+            foreach (var col in _allColumns.Where(c => ColumnKey(c) is { } k
+                         && (k == _redundantColumn || Section.HiddenColumns.Contains(k))))
                 Columns.Columns.Remove(col);
             // 套用上次的寬度，並在使用者拉動時記下來（縮圖欄跟著縮圖大小，不記）
             var widths = Section.ColumnWidths;
@@ -583,6 +587,13 @@ public partial class MainWindow : Window
     private void RefreshView()
     {
         if (_view == null) return;
+        // 換了篩選或改了 tag，要藏的欄位可能不一樣
+        var redundant = _filter?.RedundantColumn(_cards);
+        if (redundant != _redundantColumn)
+        {
+            _redundantColumn = redundant;
+            BuildColumns();
+        }
         var selected = CardList.SelectedItems.Cast<Card>().ToList();
         // 會被篩掉的先正常取消選取。直接 Refresh 的話它們的列還留著選取狀態，
         // 虛擬化回收給別張卡時會把那張卡也選起來，一次離開多張就會變成多選
@@ -990,7 +1001,8 @@ public partial class MainWindow : Window
     private void GrowColumnToFit(string key)
     {
         if (Columns.Columns.FirstOrDefault(c => ColumnKey(c) == key) is not { } col) return;
-        double old = col.ActualWidth;
+        // 剛重建、還沒排版的欄位 ActualWidth 是 0，要用設定的寬度
+        double old = double.IsNaN(col.Width) ? col.ActualWidth : col.Width;
         col.Width = old;
         col.Width = double.NaN;
         Dispatcher.BeginInvoke(() =>

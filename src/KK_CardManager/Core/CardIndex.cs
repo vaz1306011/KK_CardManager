@@ -42,6 +42,9 @@ public sealed class CardIndex
         /// <summary>下面三項讀過了沒有（比對快照的掃描用不到，不讀）。</summary>
         public bool Detailed { get; set; }
 
+        /// <summary>讀的時候是不是當成角色卡（只有角色卡讀角色名）；和這次不同時重新讀。</summary>
+        public bool Chara { get; set; }
+
         public string? Name { get; set; }
         public bool Sunshine { get; set; }
         public string? Url { get; set; }
@@ -155,14 +158,15 @@ public sealed class CardIndex
     public CardDetails Details(IndexedFile file, bool chara)
     {
         var record = _data.Cards[file.FileId];
-        if (record.Detailed) return new CardDetails(record.Name, record.Sunshine, record.Url);
+        if (record.Detailed && record.Chara == chara) return new CardDetails(record.Name, record.Sunshine, record.Url);
 
         // 正在被別的程式寫入時讀到的不能記下來
         bool readable = CanRead(file.Path);
         var details = ReadDetails(file.Path, chara);
         if (readable)
         {
-            (record.Detailed, record.Name, record.Sunshine, record.Url) = (true, details.Name, details.IsSunshine, details.StoredUrl);
+            (record.Detailed, record.Chara, record.Name, record.Sunshine, record.Url) =
+                (true, chara, details.Name, details.IsSunshine, details.StoredUrl);
             _dirty = true;
         }
         return details;

@@ -80,6 +80,19 @@ public sealed class CardIndexTests : IDisposable
     }
 
     [Fact]
+    public void 先不當角色卡讀過_之後當角色卡讀時重新讀角色名()
+    {
+        var (lib, _) = TestLibrary.WithOneCard(_tmp);
+        var index = CardIndex.Scan(lib.Root);
+        var file = Assert.Single(index.Files);
+        Assert.Null(index.Details(file, chara: false).Name);
+        index.Save();
+
+        index = CardIndex.Scan(lib.Root);
+        Assert.Equal("春野 櫻", index.Details(Assert.Single(index.Files), chara: true).Name);
+    }
+
+    [Fact]
     public void 網址改了看得出來()
     {
         var (lib, _, _) = TwoLinks();

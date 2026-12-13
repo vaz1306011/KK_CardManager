@@ -200,6 +200,9 @@ public partial class MainWindow : Window
         SetLibrary(lib);
     }
 
+    /// <summary>下次建左側樹時把舊節點 key 對應到新 key（類別改名後重新讀取時保留選取和展開狀態）。</summary>
+    private Func<string, string>? _treeRemap;
+
     private void SetLibrary(Library? lib)
     {
         var selectedKeys = CardList.SelectedItems.Cast<Card>().Select(c => c.Key).ToHashSet();
@@ -220,7 +223,9 @@ public partial class MainWindow : Window
         }
         _view.CustomSort = new CardComparer(_sortKey, _sortDesc);
         BuildPickers();
-        BuildTree();
+        var remap = _treeRemap;
+        _treeRemap = null;
+        BuildTree(remap);
         RefreshView();
 
         foreach (var c in _cards.Where(c => selectedKeys.Contains(c.Key))) CardList.SelectedItems.Add(c);
@@ -1231,24 +1236,50 @@ public partial class MainWindow : Window
         _menuNode = (e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>()?.DataContext as FilterNode;
     }
 
-    private void TreeMenu_Opened(object sender, RoutedEventArgs e)
+    /// <summary>左側樹的類別（大分類）節點對應的類別設定；其他節點傳回 null。</summary>
+    private CategoryConfig? CategoryNodeConfig(FilterNode? node) =>
+        node is { Category: null } && node.Key.StartsWith("cat:")
+            ? _lib?.Categories.FirstOrDefault(c => "cat:" + c.Name == node.Key)
+            : null;
+
+    /// <summary>右鍵選單只顯示點到的節點能用的選項，一個都沒有就不開。</summary>
+    private void FilterTree_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         var node = _menuNode;
-        bool isItem = node is { Category: not null, Item: not null } && _lib != null;
-        ItemOpenMenu.IsEnabled = isItem;
-        ItemFavMenu.IsEnabled = isItem && _lib!.FavoriteDir != null;
-        ItemFavMenu.Header = isItem && _lib!.IsFavoriteItem(node!.Category!.Name, node.Item!)
-            ? $"把「{node.Label}」移出最愛"
-            : isItem ? $"把「{node!.Label}」加入最愛" : "加入最愛";
-        ItemRenameMenu.IsEnabled = isItem;
-        ItemRenameMenu.Header = isItem ? $"重新命名「{node!.Label}」…" : "重新命名…";
-        var url = isItem ? _lib!.GetItemUrl(node!.Category!, node.Item!) : null;
-        ItemOpenUrlMenu.IsEnabled = url != null;
+        var lib = _lib;
+        bool isItem = node is { Category: not null, Item: not null } && lib != null;
+        var cat = CategoryNodeConfig(node);
+
+        static void Show(UIElement el, bool visible) => el.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+        bool canFav = isItem && lib!.FavoriteDir != null;
+        Show(ItemFavMenu, canFav);
+        if (canFav)
+            ItemFavMenu.Header = lib!.IsFavoriteItem(node!.Category!.Name, node.Item!)
+                ? $"把「{node.Label}」移出最愛"
+                : $"把「{node.Label}」加入最愛";
+        Show(ItemOpenMenu, (isItem || cat != null) && Directory.Exists(MenuNodeDir()));
+        bool canRename = isItem || cat != null;
+        Show(ItemRenameMenu, canRename);
+        if (canRename) ItemRenameMenu.Header = $"重新命名「{node!.Label}」…";
+        var url = isItem ? lib!.GetItemUrl(node!.Category!, node.Item!) : null;
+        Show(ItemOpenUrlMenu, url != null);
         ItemOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
-        ItemEditUrlMenu.IsEnabled = isItem;
-        ItemDeleteMenu.IsEnabled = isItem;
-        ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : "刪除這個項目…";
+        Show(ItemEditUrlMenu, isItem);
+        Show(ItemMenuSeparator, isItem);
+        Show(ItemDeleteMenu, isItem);
+        if (isItem) ItemDeleteMenu.Header = $"刪除「{node!.Label}」…";
+
+        if (FilterTree.ContextMenu.Items.OfType<MenuItem>().All(m => m.Visibility != Visibility.Visible))
+            e.Handled = true;
     }
+
+    /// <summary>右鍵點到的項目或類別節點對應的資料夾。</summary>
+    private string? MenuNodeDir() =>
+        _lib == null ? null
+        : _menuNode is { Category: { } cat, Item: { } item } ? Path.Combine(_lib.CategoryDir(cat), item)
+        : CategoryNodeConfig(_menuNode) is { } c ? _lib.CategoryDir(c)
+        : null;
 
     private async void ItemDelete_Click(object sender, RoutedEventArgs e)
     {
@@ -1331,6 +1362,11 @@ public partial class MainWindow : Window
 
     private async void ItemRename_Click(object sender, RoutedEventArgs e)
     {
+        if (CategoryNodeConfig(_menuNode) is { } category)
+        {
+            await RenameCategoryAsync(category);
+            return;
+        }
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
         var lib = _lib;
         var sep = item.LastIndexOf('\\');
@@ -1427,9 +1463,7 @@ public partial class MainWindow : Window
 
     private void ItemOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
-        var dir = Path.Combine(_lib.CategoryDir(cat), item);
-        if (!Directory.Exists(dir)) return;
+        if (MenuNodeDir() is not { } dir || !Directory.Exists(dir)) return;
         OpenInFileManager(dir, select: false);
     }
 
@@ -2259,6 +2293,45 @@ public partial class MainWindow : Window
         await dlg.ShowAndWaitAsync();
         _categoryWindow = null;
         if (!dlg.Saved) return;
+        await ReloadAfterCategoryChangeAsync();
+    }
+
+    /// <summary>左側樹的類別節點右鍵改名：資料夾跟著名稱的話一起改名，完成後重新讀取區塊。</summary>
+    private async Task RenameCategoryAsync(CategoryConfig cat)
+    {
+        if (_lib is not { } lib) return;
+        // 類別設定視窗開著時它手上的是舊設定，按確定會把改名蓋回去
+        if (_categoryWindow != null)
+        {
+            Dialog.Show(this, "請先關閉類別設定視窗再改名", Title);
+            _categoryWindow.Activate();
+            return;
+        }
+        var oldName = cat.Name;
+        var input = await Dialog.InputAsync(this, $"把類別「{oldName}」改名為：", Title, oldName);
+        if (input == null || input.Trim() == oldName || _lib != lib || !lib.Categories.Contains(cat)) return;
+
+        List<string> failed;
+        try
+        {
+            failed = CategoryRename.Rename(lib.Section, lib.Root, cat, input);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            return;
+        }
+        var newName = cat.Name;
+        _treeRemap = k => CategoryRename.RemapKey(k, oldName, newName);
+        if (_sortKey == "cat:" + oldName) _sortKey = "cat:" + newName;
+        await ReloadAfterCategoryChangeAsync();
+        if (failed.Count > 0)
+            Dialog.Show(this, "改名完成，但以下最愛項目無法重建，請重新加入最愛：\n" + string.Join("\n", failed), Title);
+    }
+
+    /// <summary>類別設定改過後存檔並重新讀取區塊。</summary>
+    private async Task ReloadAfterCategoryChangeAsync()
+    {
         SaveSettings();
         // 類別改名、換資料夾時檔案不一定有變動，存著的結果照舊的設定讀的，不能再用
         _libCache.Clear();

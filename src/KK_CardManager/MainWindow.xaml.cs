@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private string _sortKey = "imported";
     private bool _sortDesc = true;
     private int _loadVersion;
+    private readonly LibraryCache _libCache = new();
 
     private SectionConfig Section => _settings.Section(_settings.CurrentSection);
     private string UserData => Path.Combine(_settings.GameRoot, "UserData");
@@ -149,7 +150,10 @@ public partial class MainWindow : Window
 
     #region 載入
 
-    private async Task LoadSectionAsync()
+    /// <param name="useCache">
+    /// 資料夾沒有變動時直接用上次讀到的結果（切換區塊）；false 一定重新讀取（重新整理、改了設定或檔案之後）。
+    /// </param>
+    private async Task LoadSectionAsync(bool useCache = false)
     {
         var version = ++_loadVersion;
         var section = Section;
@@ -164,8 +168,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        StatusText.Text = $"讀取 {section.Name} 中…";
         EmptyHint.Visibility = Visibility.Collapsed;
+        if (useCache && _libCache.Find(section, UserData) is { } cached)
+        {
+            SetLibrary(cached);
+            return;
+        }
+
+        StatusText.Text = $"讀取 {section.Name} 中…";
+        var store = _libCache.Watch(section, UserData);
         Library lib;
         try
         {
@@ -184,6 +195,7 @@ public partial class MainWindow : Window
             if (version == _loadVersion) StatusText.Text = "讀取失敗：" + ex.Message;
             return;
         }
+        store(lib); // 途中切走了也存起來，切回來不用再讀一次
         if (version != _loadVersion) return; // 讀取途中又切換了區塊
         SetLibrary(lib);
     }
@@ -2147,7 +2159,7 @@ public partial class MainWindow : Window
         _backHistory.Clear();
         _forwardHistory.Clear();
         _filterRoots = [];
-        _ = LoadSectionAsync();
+        _ = LoadSectionAsync(useCache: true);
     }
 
     private void Reload_Click(object sender, RoutedEventArgs e) => _ = LoadSectionAsync();
@@ -2192,6 +2204,8 @@ public partial class MainWindow : Window
         _categoryWindow = null;
         if (!dlg.Saved) return;
         SaveSettings();
+        // 類別改名、換資料夾時檔案不一定有變動，存著的結果照舊的設定讀的，不能再用
+        _libCache.Clear();
         // 類別資料夾可能搬過了，不算程式外的變更
         if (_lib != null)
         {

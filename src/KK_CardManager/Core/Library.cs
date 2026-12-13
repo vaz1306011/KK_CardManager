@@ -147,6 +147,16 @@ public sealed class Library
         ReloadCategories();
     }
 
+    /// <summary>把類別移到另一個類別現在的位置（往下拖會排在它後面，往上拖排在它前面）。</summary>
+    public void MoveCategory(CategoryConfig cat, CategoryConfig target)
+    {
+        var list = Categories.ToList();
+        int to = list.IndexOf(target);
+        if (to < 0 || !list.Remove(cat)) return;
+        list.Insert(to, cat);
+        Section.Categories = list;
+    }
+
     /// <summary>類別增減後，重新整理項目、最愛項目和卡片的 tag。</summary>
     private void ReloadCategories()
     {

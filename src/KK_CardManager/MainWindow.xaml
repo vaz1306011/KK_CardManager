@@ -119,6 +119,7 @@
                               ContextMenuOpening="FilterTree_ContextMenuOpening"
                               DragOver="FilterTree_DragOver" DragLeave="FilterTree_DragLeave" Drop="FilterTree_Drop"
                               PreviewMouseLeftButtonDown="FilterTree_PreviewMouseLeftButtonDown"
+                              PreviewMouseMove="FilterTree_PreviewMouseMove"
                               PreviewMouseWheel="Wheel_PreviewMouseWheel">
                         <TreeView.ContextMenu>
                             <ContextMenu>

@@ -350,6 +350,19 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void 拖移分類換到目標的位置()
+    {
+        var lib = TestLibrary.Load(_tmp);
+        lib.AddCategory("系列");
+        string[] Names() => lib.Categories.Select(c => c.Name).ToArray();
+
+        lib.MoveCategory(lib.Cat("作者"), lib.Cat("系列"));
+        Assert.Equal(["作品", "系列", "作者"], Names());
+        lib.MoveCategory(lib.Cat("作者"), lib.Cat("作品"));
+        Assert.Equal(["作者", "作品", "系列"], Names());
+    }
+
+    [Fact]
     public void 刪除項目時資料夾裡有其他檔案就保留資料夾()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

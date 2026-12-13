@@ -753,6 +753,7 @@ public partial class MainWindow : Window
     private void FilterTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (HandleTreeMultiSelectClick(e)) return;
+        RecordCategoryDragStart(e);
         if (FilterTree.IsKeyboardFocusWithin) return;
         _treeFirstClick = true;
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
@@ -1815,6 +1816,60 @@ public partial class MainWindow : Window
 
     #endregion
 
+    #region 拖曳分類調整順序
+
+    /// <summary>拖曳分類用的資料格式，內容是 CategoryConfig。</summary>
+    private const string CategoryFormat = "KK_CardManager.Category";
+
+    private (Point Start, CategoryConfig Cat)? _categoryDrag;
+
+    private void RecordCategoryDragStart(MouseButtonEventArgs e)
+    {
+        _categoryDrag = null;
+        var source = e.OriginalSource as DependencyObject;
+        // 按展開箭頭不算
+        if (source?.FindAncestor<System.Windows.Controls.Primitives.ToggleButton>() != null) return;
+        if (CategoryNodeConfig(NodeAt(e.OriginalSource)) is { } cat)
+            _categoryDrag = (e.GetPosition(FilterTree), cat);
+    }
+
+    private void FilterTree_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_categoryDrag is not var (start, cat)) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _categoryDrag = null;
+            return;
+        }
+        var d = e.GetPosition(FilterTree) - start;
+        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        _categoryDrag = null;
+        DragDrop.DoDragDrop(FilterTree, new DataObject(CategoryFormat, cat), DragDropEffects.Move);
+        SetDropNode(null);
+    }
+
+    /// <summary>拖到分類或它底下的節點上，都算拖到那個分類。</summary>
+    private FilterNode? CategoryNodeAt(object source) =>
+        NodeAt(source) is not { } node ? null
+            : _filterRoots.FirstOrDefault(r => CategoryNodeConfig(r) != null && r.SelfAndDescendants().Contains(node));
+
+    private void MoveCategory(CategoryConfig cat, CategoryConfig target)
+    {
+        if (_lib == null || cat == target || !_lib.Categories.Contains(cat)) return;
+        _lib.MoveCategory(cat, target);
+        SaveSettings();
+        var offset = FilterTree.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0;
+        BuildColumns();
+        BuildPickers();
+        BuildTree();
+        FilterTree.UpdateLayout();
+        FilterTree.FindDescendant<ScrollViewer>()?.ScrollToVerticalOffset(offset);
+    }
+
+    #endregion
+
     #region 拖曳卡片到左側樹
 
     /// <summary>程式內拖曳卡片用的資料格式，內容是 List&lt;Card&gt;。</summary>
@@ -1927,6 +1982,16 @@ public partial class MainWindow : Window
 
     private void FilterTree_DragOver(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
+        {
+            var over = CategoryNodeAt(e.OriginalSource);
+            bool canMove = over != null && CategoryNodeConfig(over) != dragged;
+            SetDropNode(canMove ? over : null);
+            AutoScrollTree(e);
+            e.Effects = canMove ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
         bool cards = e.Data.GetDataPresent(CardsFormat);
         bool files = _lib != null && e.Data.GetDataPresent(DataFormats.FileDrop);
         if (!cards && !files) return;
@@ -1966,6 +2031,13 @@ public partial class MainWindow : Window
 
     private void FilterTree_Drop(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
+        {
+            e.Handled = true;
+            SetDropNode(null);
+            if (CategoryNodeConfig(CategoryNodeAt(e.OriginalSource)) is { } target) MoveCategory(dragged, target);
+            return;
+        }
         // 從外面拖進來的檔案交給視窗的匯入處理
         if (e.Data.GetData(CardsFormat) is not List<Card> cards) return;
         e.Handled = true;

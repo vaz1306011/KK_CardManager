@@ -32,7 +32,7 @@ The folder structure itself is the tag data. There is no separate database, so t
 - Drag the selected cards onto an item on the left to tag them with it, or onto "favorite cards" to favorite them; hovering over a collapsed item expands it
 - Right-click an item on the left: toggle favorite, open the folder, rename it (card tags and favorites are updated too), open / edit its website, delete it
 - Right-click a category on the left: open its folder, rename it (the folder is renamed too when it has the same name), delete it (its folder and cards are kept); the menu only lists what you can do
-- Right-click a category or item on the left to add a subcategory under it; right-click empty space in the left tree to add a category
+- Right-click a category or item on the left to add a subcategory under it; right-click empty space in the left tree to add a category; drag categories to reorder them
 - Right-click a card:
   - Edit tags, find cards with the same tag
   - Rename the file (F2): every hard link of the card is renamed together

@@ -192,7 +192,7 @@
                                   VirtualizingPanel.ScrollUnit="Pixel"
                                   SelectionChanged="CardList_SelectionChanged" MouseDoubleClick="CardList_MouseDoubleClick"
                                   PreviewMouseLeftButtonDown="CardList_PreviewMouseLeftButtonDown"
-                                  PreviewMouseMove="CardList_PreviewMouseMove"
+                                  PreviewMouseMove="CardList_PreviewMouseMove" GiveFeedback="CardList_GiveFeedback"
                                   ScrollViewer.ScrollChanged="CardList_ScrollChanged"
                                   PreviewMouseWheel="Wheel_PreviewMouseWheel">
                             <ListView.View>

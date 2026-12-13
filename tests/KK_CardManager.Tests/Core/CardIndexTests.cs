@@ -130,8 +130,10 @@ public sealed class CardIndexTests : IDisposable
     public void 快取檔壞掉時重新讀()
     {
         var (lib, _, _) = TwoLinks();
-        foreach (var f in Directory.EnumerateFiles(Path.Combine(AppPaths.LocalData, "scan-cache")))
-            File.WriteAllText(f, "壞掉");
+        // 只動這個區塊的：快取資料夾是所有測試共用的，別的測試可能正在寫它們自己的
+        var cache = CardIndex.CacheFileFor(lib.Root);
+        Assert.True(File.Exists(cache));
+        File.WriteAllText(cache, "壞掉");
         Assert.Equal("春野 櫻", Reload().GameName);
     }
 

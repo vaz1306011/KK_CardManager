@@ -74,7 +74,7 @@ public sealed class CardIndex
         _data = data;
     }
 
-    private static string CacheFileFor(string root) => Path.Combine(AppPaths.LocalData, "scan-cache",
+    internal static string CacheFileFor(string root) => Path.Combine(AppPaths.LocalData, "scan-cache",
         Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(root).ToUpperInvariant())))[..16] + ".json");
 
     public static CardIndex Scan(string root)

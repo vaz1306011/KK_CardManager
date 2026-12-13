@@ -31,6 +31,8 @@ public partial class MainWindow : Window
     private ListCollectionView? _view;
     private List<FilterNode> _filterRoots = [];
     private FilterNode? _filter;
+    /// <summary>按住 Ctrl 加選的項目，清單顯示 <see cref="_filter"/> 和這些項目裡任一個有的卡片。</summary>
+    private readonly List<FilterNode> _extraFilters = [];
     private readonly List<TagPicker> _pickers = [];
     private GridViewColumn? _thumbColumn;
     /// <summary>左側選到某個作者 / 作品時暫時藏起來的欄位，沒有時為 null；不寫進設定。</summary>
@@ -445,6 +447,8 @@ public partial class MainWindow : Window
         remapKey ??= k => k;
         var old = _filterRoots.SelectMany(r => r.SelfAndDescendants()).ToList();
         var selectedKey = remapKey(_filter?.Key ?? Section.LastFilter ?? "all");
+        var extraKeys = _extraFilters.Select(n => remapKey(n.Key)).ToList();
+        _extraFilters.Clear();
         // 第一次建立（剛開啟或切換區塊）時用上次記下的展開狀態，沒記錄過就展開各類別
         var section = Section;
         HashSet<string>? expanded = old.Count > 0
@@ -467,6 +471,10 @@ public partial class MainWindow : Window
             _filter.IsSelected = true;
             Section.LastFilter = _filter.Key;
         }
+        // 重建後加選的項目換成新節點，已經不存在的就放掉
+        foreach (var key in extraKeys)
+            if (FindNodePath(_filterRoots, key) is { } p && p[^1] != _filter && !_extraFilters.Contains(p[^1]))
+                AddExtraFilter(p[^1]);
 
         // 展開或收合時記下來（用建立時的區塊和節點，避免切換區塊後舊節點寫到新區塊）
         void SaveExpanded() =>
@@ -594,11 +602,30 @@ public partial class MainWindow : Window
     private bool FilterCard(object o)
     {
         if (o is not Card c) return false;
-        if (_filter != null && !_filter.Match(c)) return false;
+        if (!MatchesFilter(c)) return false;
         var q = SearchBox.Text.Trim();
         return q.Length == 0
                || c.FileName.Contains(q, StringComparison.CurrentCultureIgnoreCase)
                || (c.GameName?.Contains(q, StringComparison.CurrentCultureIgnoreCase) ?? false);
+    }
+
+    /// <summary>卡片在目前選取的節點（含按住 Ctrl 加選的項目）其中之一裡。</summary>
+    private bool MatchesFilter(Card c) =>
+        _filter == null || _filter.Match(c) || _extraFilters.Any(n => n.Match(c));
+
+    private void AddExtraFilter(FilterNode node)
+    {
+        node.IsMultiSelected = true;
+        _extraFilters.Add(node);
+    }
+
+    /// <summary>取消所有加選的項目，傳回原本有沒有加選。</summary>
+    private bool ClearExtraFilters()
+    {
+        if (_extraFilters.Count == 0) return false;
+        foreach (var n in _extraFilters) n.IsMultiSelected = false;
+        _extraFilters.Clear();
+        return true;
     }
 
     /// <summary>重新套用篩選與排序，保留選取與捲動位置。</summary>
@@ -606,7 +633,8 @@ public partial class MainWindow : Window
     {
         if (_view == null) return;
         // 換了篩選，要藏的欄位可能不一樣
-        var redundant = _filter?.RedundantColumn;
+        // 同時看好幾個項目時，那個類別的欄位可以看出卡片在哪個項目，不藏
+        var redundant = _extraFilters.Count > 0 ? null : _filter?.RedundantColumn;
         if (redundant != _redundantColumn)
         {
             _redundantColumn = redundant;
@@ -700,7 +728,10 @@ public partial class MainWindow : Window
     /// <summary>左側換到另一個節點：記進瀏覽歷史並重新篩選清單。</summary>
     private void ChangeFilter(FilterNode node)
     {
+        // 同一個節點的容器重新建立時樹也會再通知一次，這時不能取消加選；再點一次目前節點在滑鼠事件裡處理
         if (node == _filter) return;
+        // 一般點選（沒按 Ctrl）換到別的節點就只看那個節點
+        ClearExtraFilters();
         if (_filter != null)
         {
             _backHistory.Push(_filter.Key);
@@ -721,9 +752,62 @@ public partial class MainWindow : Window
     /// </summary>
     private void FilterTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (HandleTreeMultiSelectClick(e)) return;
         if (FilterTree.IsKeyboardFocusWithin) return;
         _treeFirstClick = true;
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>
+    /// 按住 Ctrl 點項目時加選或取消加選，一次看好幾個項目的卡片；目前選取的不是項目時照一般點選。
+    /// 沒按 Ctrl 再點一次目前選取的節點時樹的選取不會變，要在這裡取消加選。處理掉這次點擊時傳回 true。
+    /// </summary>
+    private bool HandleTreeMultiSelectClick(MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        // 點展開箭頭不算選取
+        if (source?.FindAncestor<System.Windows.Controls.Primitives.ToggleButton>() != null) return false;
+        if (NodeAt(e.OriginalSource) is not { } node) return false;
+
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0)
+        {
+            if (node == _filter && ClearExtraFilters()) RefreshView();
+            return false;
+        }
+        if (!node.IsMultiSelectable || _filter is not { IsMultiSelectable: true }) return false;
+
+        e.Handled = true;
+        if (node == _filter) return true;
+        if (_extraFilters.Remove(node)) node.IsMultiSelected = false;
+        else AddExtraFilter(node);
+        RefreshView();
+        return true;
+    }
+
+    /// <summary>
+    /// 按住 Ctrl 加選的項目也畫出選取時左邊那條豎槓（Fluent 樣板裡的 ActiveRectangle），名稱不反白。
+    /// 樣板原本只在選取時顯示它，改成綁定選取或加選其中之一。
+    /// </summary>
+    private void FilterTreeItem_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TreeViewItem tvi
+            || tvi.Template?.FindName("ActiveRectangle", tvi) is not FrameworkElement bar
+            || BindingOperations.IsDataBound(bar, VisibilityProperty)) return;
+        var binding = new MultiBinding { Converter = AnyTrueToVisibility.Instance };
+        binding.Bindings.Add(new Binding(nameof(TreeViewItem.IsSelected)) { Source = tvi });
+        binding.Bindings.Add(new Binding(nameof(FilterNode.IsMultiSelected)));
+        bar.SetBinding(VisibilityProperty, binding);
+    }
+
+    private sealed class AnyTrueToVisibility : IMultiValueConverter
+    {
+        public static readonly AnyTrueToVisibility Instance = new();
+
+        public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            values.Any(v => v is true) ? Visibility.Visible : Visibility.Collapsed;
+
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
     }
 
     private bool _bringingIntoView;
@@ -778,6 +862,7 @@ public partial class MainWindow : Window
             var node = path[^1];
             if (node == _filter) continue;
             if (_filter != null) to.Push(_filter.Key);
+            ClearExtraFilters();
             foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
             // 先換掉 _filter，讓 SelectedItemChanged 不把這次切換記進歷史
             if (_filter != null) _filter.IsSelected = false;
@@ -1350,7 +1435,19 @@ public partial class MainWindow : Window
         ApplyTreeSearch();
         UpdateCounts();
 
-        if (oldFilter == null || _filterRoots.Any(r => r.SelfAndDescendants().Contains(oldFilter))) return;
+        // 被換掉的加選項目：改名的換成新節點，刪掉的放掉
+        bool InTree(FilterNode n) => _filterRoots.Any(r => r.SelfAndDescendants().Contains(n));
+        var stale = _extraFilters.Where(n => !InTree(n)).ToList();
+        foreach (var n in stale)
+        {
+            _extraFilters.Remove(n);
+            n.IsMultiSelected = false;
+            if (FindNodePath(_filterRoots, remapKey(n.Key)) is { } p && p[^1] != _filter && !_extraFilters.Contains(p[^1]))
+                AddExtraFilter(p[^1]);
+        }
+        if (stale.Count > 0) RefreshView();
+
+        if (oldFilter == null || InTree(oldFilter)) return;
         // 選取的節點被換掉了：改名的選新節點，刪掉的選上一層（不記進瀏覽歷史，舊節點已經不在）
         var path = FindNodePath(_filterRoots, remapKey(oldFilter.Key));
         var next = path?[^1] ?? parent;
@@ -1559,7 +1656,7 @@ public partial class MainWindow : Window
 
         // 匯入的卡如果被目前的篩選擋住，就切回全部
         var imported = results.Select(r => r.Card).Distinct().ToList();
-        if (_filter != null && imported.Any(c => !_filter.Match(c))) SelectNode(_filterRoots.First());
+        if (_filter != null && imported.Any(c => !MatchesFilter(c))) SelectNode(_filterRoots.First());
         if (imported.Count > 0) SearchBox.Text = "";
         CardList.SelectedItems.Clear();
         RefreshView();
@@ -2246,6 +2343,7 @@ public partial class MainWindow : Window
         if (SectionBox.SelectedItem is not SectionConfig s) return;
         _settings.CurrentSection = s.Key;
         _filter = null;
+        _extraFilters.Clear();
         _backHistory.Clear();
         _forwardHistory.Clear();
         _filterRoots = [];

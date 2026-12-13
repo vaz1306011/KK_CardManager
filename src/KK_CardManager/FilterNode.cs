@@ -43,6 +43,17 @@ public sealed class FilterNode : INotifyPropertyChanged
         set { _isSelected = value; OnPropertyChanged(nameof(IsSelected)); }
     }
 
+    /// <summary>按住 Ctrl 加選的節點（主要選取的節點仍由樹本身的選取狀態表示）。</summary>
+    private bool _isMultiSelected;
+    public bool IsMultiSelected
+    {
+        get => _isMultiSelected;
+        set { if (_isMultiSelected != value) { _isMultiSelected = value; OnPropertyChanged(nameof(IsMultiSelected)); } }
+    }
+
+    /// <summary>可以按住 Ctrl 和其他節點一起選的節點：類別底下的項目和「（未設定）」。</summary>
+    public bool IsMultiSelectable => Item != null || Key.StartsWith("none:");
+
     private bool _isExpanded;
     public bool IsExpanded
     {
@@ -68,7 +79,7 @@ public sealed class FilterNode : INotifyPropertyChanged
 
     /// <summary>
     /// 選到某個項目（或「（未設定）」）時，那個類別的欄位只是重複選到的內容，不用顯示；
-    /// 回傳那個欄位的 key，其他節點回傳 null。子項目也算在選到的項目裡（例如作者底下再分資料夾）。
+    /// 回傳那個欄位的 key，其他節點回傳 null。
     /// </summary>
     public string? RedundantColumn =>
         Category?.Name is { } name ? "cat:" + name
@@ -82,7 +93,7 @@ public sealed class FilterNode : INotifyPropertyChanged
 
     private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
-    /// <summary>依目前的類別與項目建立整棵樹。項目節點包含底下子資料夾的卡片。</summary>
+    /// <summary>依目前的類別與項目建立整棵樹。項目節點只包含直接放在那個項目的卡片，不含底下子資料夾的卡片（類別節點仍包含全部）。</summary>
     public static List<FilterNode> Build(Library lib)
     {
         var roots = new List<FilterNode>
@@ -129,7 +140,6 @@ public sealed class FilterNode : INotifyPropertyChanged
     private static FilterNode ItemNode(Library lib, CategoryConfig cat, string it)
     {
         var name = cat.Name;
-        var prefix = it + "\\";
         var sep = it.LastIndexOf('\\');
         return new FilterNode
         {
@@ -138,8 +148,7 @@ public sealed class FilterNode : INotifyPropertyChanged
             Category = cat,
             Item = it,
             IsStarred = lib.IsFavoriteItem(name, it),
-            Match = c => c.TagsOf(name).Any(t =>
-                t.Equals(it, StringComparison.OrdinalIgnoreCase) || t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
+            Match = c => c.TagsOf(name).Any(t => t.Equals(it, StringComparison.OrdinalIgnoreCase)),
         };
     }
 
@@ -222,15 +231,8 @@ public sealed class FilterNode : INotifyPropertyChanged
                 var tags = c.TagsOf(cat.Name);
                 if (tags.Count == 0) { Inc($"none:{cat.Name}"); continue; }
                 Inc("cat:" + cat.Name);
-                // 每個項目和它的上層都算一次（同一張卡不重複計算）
-                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var t in tags)
-                {
-                    var parts = t.Split('\\');
-                    for (int i = 1; i <= parts.Length; i++)
-                        keys.Add(string.Join('\\', parts[..i]));
-                }
-                foreach (var k in keys) Inc($"item:{cat.Name}:{k}");
+                // 只算卡片直接所在的項目，不往上層累加，和點選項目時顯示的卡片一致（同一張卡不重複計算）
+                foreach (var k in tags.ToHashSet(StringComparer.OrdinalIgnoreCase)) Inc($"item:{cat.Name}:{k}");
             }
         }
 

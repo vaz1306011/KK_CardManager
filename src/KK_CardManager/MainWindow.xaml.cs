@@ -752,7 +752,16 @@ public partial class MainWindow : Window
     /// </summary>
     private void FilterTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // 點在展開節點底下的縮排空白時，不要選到上層的節點（和樹的空白處一樣什麼都不做）
+        if ((e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>() != null
+            && NodeRowAt(e.OriginalSource, e.GetPosition) == null)
+        {
+            _categoryDrag = null;
+            e.Handled = true;
+            return;
+        }
         if (HandleTreeMultiSelectClick(e)) return;
+        RecordCategoryDragStart(e);
         if (FilterTree.IsKeyboardFocusWithin) return;
         _treeFirstClick = true;
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
@@ -1318,7 +1327,20 @@ public partial class MainWindow : Window
     private void FilterTree_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         // 右鍵只記下點到的節點，不改變目前的篩選
-        _menuNode = (e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>()?.DataContext as FilterNode;
+        _menuNode = NodeRowAt(e.OriginalSource, e.GetPosition);
+    }
+
+    /// <summary>
+    /// 點到的節點。點在展開節點底下、子項目左邊的縮排空白（不在任何一列上）時為 null，
+    /// 當成樹的空白處，免得被當成點到上層的分類。
+    /// </summary>
+    private static FilterNode? NodeRowAt(object source, Func<IInputElement, Point> position)
+    {
+        if ((source as DependencyObject)?.FindAncestor<TreeViewItem>() is not { DataContext: FilterNode node } item) return null;
+        if (item.IsExpanded && item.FindDescendant<ItemsPresenter>() is { } children
+            && position(item).Y >= children.TranslatePoint(new Point(0, 0), item).Y)
+            return null;
+        return node;
     }
 
     /// <summary>左側樹的類別（大分類）節點對應的類別設定；其他節點傳回 null。</summary>
@@ -1337,6 +1359,10 @@ public partial class MainWindow : Window
 
         static void Show(UIElement el, bool visible) => el.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
+        // 點在空白處時只有「新增分類」；子分類可以加在類別底下，也可以加在項目底下
+        bool canAdd = node == null ? lib != null : isItem || cat != null;
+        Show(ItemAddMenu, canAdd);
+        if (canAdd) ItemAddMenu.Header = node == null ? "新增分類…" : $"在「{node.Label}」新增子分類…";
         bool canFav = isItem && lib!.FavoriteDir != null;
         Show(ItemFavMenu, canFav);
         if (canFav)
@@ -1351,9 +1377,10 @@ public partial class MainWindow : Window
         Show(ItemOpenUrlMenu, url != null);
         ItemOpenUrlMenu.Header = SiteUrl.OpenMenuHeader(url);
         Show(ItemEditUrlMenu, isItem);
-        Show(ItemMenuSeparator, isItem);
-        Show(ItemDeleteMenu, isItem);
-        if (isItem) ItemDeleteMenu.Header = $"刪除「{node!.Label}」…";
+        bool canDelete = isItem || cat != null;
+        Show(ItemMenuSeparator, canDelete);
+        Show(ItemDeleteMenu, canDelete);
+        if (canDelete) ItemDeleteMenu.Header = isItem ? $"刪除「{node!.Label}」…" : $"刪除分類「{cat!.Name}」…";
 
         if (FilterTree.ContextMenu.Items.OfType<MenuItem>().All(m => m.Visibility != Visibility.Visible))
             e.Handled = true;
@@ -1366,8 +1393,90 @@ public partial class MainWindow : Window
         : CategoryNodeConfig(_menuNode) is { } c ? _lib.CategoryDir(c)
         : null;
 
+    private async void ItemAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var node = _menuNode;
+        if (node == null)
+        {
+            await AddCategoryAsync();
+            return;
+        }
+        if (_lib == null || (node.Category ?? CategoryNodeConfig(node)) is not { } cat) return;
+        var lib = _lib;
+        var parent = node.Item;
+        var where = parent == null ? cat.Name : $"{cat.Name}「{parent.Replace('\\', '/')}」";
+        var name = await Dialog.InputAsync(this, $"在{where}底下新增子分類：", Title, "");
+        if (string.IsNullOrWhiteSpace(name) || _lib != lib || (parent != null && !ItemStillExists(lib, cat, parent))) return;
+
+        string? item = null;
+        try
+        {
+            Record($"在{where}新增子分類「{name.Trim()}」", [], () => item = lib.CreateItem(cat, parent, name),
+                dirs: [lib.CategoryDir(cat)]);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "新增失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            return;
+        }
+        if (item == null) return;
+
+        foreach (var p in _pickers) SetPickerItems(p);
+        UpdatePickerValues();
+        AddTreeItems(cat);
+        // 展開上層並捲到新的子分類，不改變目前的篩選
+        if (FindNodePath(_filterRoots, $"item:{cat.Name}:{item}") is { } path)
+        {
+            foreach (var n in path.Take(path.Count - 1)) n.IsExpanded = true;
+            ScrollTreeTo(path);
+        }
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        if (_lib is not { } lib) return;
+        var name = await Dialog.InputAsync(this, $"在{lib.Section.Name}新增分類：", Title, "");
+        if (string.IsNullOrWhiteSpace(name) || _lib != lib) return;
+
+        CategoryConfig cat;
+        try
+        {
+            cat = lib.AddCategory(name);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Show(this, "新增失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            return;
+        }
+        await ReloadAfterCategoryChangeAsync();
+        if (FindNodePath(_filterRoots, "cat:" + cat.Name) is { } path)
+        {
+            path[^1].IsExpanded = true;
+            ScrollTreeTo(path);
+        }
+    }
+
+    private async Task DeleteCategoryAsync(CategoryConfig cat)
+    {
+        if (_lib is not { } lib) return;
+        var msg = $"要刪除分類「{cat.Name}」嗎？\n\n只會從清單拿掉，資料夾和裡面的卡片都不會刪除。\n"
+                  + (cat.Folder.Equals(cat.Name, StringComparison.OrdinalIgnoreCase)
+                      ? "之後新增同名的分類就會回來。"
+                      : $"它用的是{(cat.Folder.Length == 0 ? "區塊根目錄" : $"「{cat.Folder}」資料夾")}，和分類名稱不同，刪掉後沒辦法在程式裡加回來。");
+        if (await Dialog.ShowAsync(this, msg, Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK
+            || _lib != lib || !lib.Categories.Contains(cat))
+            return;
+        lib.RemoveCategory(cat);
+        await ReloadAfterCategoryChangeAsync();
+    }
+
     private async void ItemDelete_Click(object sender, RoutedEventArgs e)
     {
+        if (CategoryNodeConfig(_menuNode) is { } category)
+        {
+            await DeleteCategoryAsync(category);
+            return;
+        }
         if (_lib == null || _menuNode is not { Category: { } cat, Item: { } item }) return;
         var lib = _lib;
         var all = _lib.CardsInItem(cat, item);
@@ -1728,6 +1837,89 @@ public partial class MainWindow : Window
 
     #endregion
 
+    #region 拖曳分類調整順序
+
+    /// <summary>拖曳分類用的資料格式，內容是 CategoryConfig。</summary>
+    private const string CategoryFormat = "KK_CardManager.Category";
+
+    private (Point Start, CategoryConfig Cat)? _categoryDrag;
+
+    private void RecordCategoryDragStart(MouseButtonEventArgs e)
+    {
+        _categoryDrag = null;
+        var source = e.OriginalSource as DependencyObject;
+        // 按展開箭頭不算
+        if (source?.FindAncestor<System.Windows.Controls.Primitives.ToggleButton>() != null) return;
+        if (CategoryNodeConfig(NodeRowAt(e.OriginalSource, e.GetPosition)) is { } cat)
+            _categoryDrag = (e.GetPosition(FilterTree), cat);
+    }
+
+    private void FilterTree_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_categoryDrag is not var (start, cat)) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _categoryDrag = null;
+            return;
+        }
+        var d = e.GetPosition(FilterTree) - start;
+        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        _categoryDrag = null;
+        DragDrop.DoDragDrop(FilterTree, new DataObject(CategoryFormat, cat), DragDropEffects.Move);
+        SetDropNode(null);
+    }
+
+    /// <summary>
+    /// 拖曳分類時離滑鼠最近、畫面上看得到的分類間隔（分類在樹上的上下緣），和插入線要畫在哪個節點的上緣或下緣。
+    /// 滑鼠在分類區外面一小段內也算，太遠或是放回原位時為 null。間隔的編號見 <see cref="Library.MoveCategory"/>。
+    /// </summary>
+    private (int Slot, FilterNode Node, bool After)? CategorySlotAt(DragEventArgs e, CategoryConfig dragged)
+    {
+        if (_lib == null) return null;
+        var cats = _lib.Categories;
+        var y = e.GetPosition(FilterTree).Y;
+        var edges = new Dictionary<int, (double Y, FilterNode Node, bool After)>();
+        double first = double.MaxValue, last = double.MinValue;
+        for (int i = 0; i < cats.Count; i++)
+        {
+            if (_filterRoots.FirstOrDefault(r => r.Key == "cat:" + cats[i].Name) is not { } node
+                || FilterTree.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem { IsVisible: true } item)
+                continue;
+            var top = item.TranslatePoint(new Point(0, 0), FilterTree).Y;
+            var bottom = top + item.ActualHeight;
+            first = Math.Min(first, top);
+            last = Math.Max(last, bottom);
+            // 兩個分類之間的間隔線畫在下面那個的上緣
+            edges[i] = (top, node, false);
+            edges.TryAdd(i + 1, (bottom, node, true));
+        }
+        const double margin = 16;
+        if (edges.Count == 0 || y < first - margin || y > last + margin) return null;
+        // 捲到畫面外的間隔不算，免得線畫在看不到的地方
+        var slot = edges.Where(kv => kv.Value.Y >= 0 && kv.Value.Y <= FilterTree.ActualHeight)
+            .OrderBy(kv => Math.Abs(kv.Value.Y - y)).Select(kv => (int?)kv.Key).FirstOrDefault();
+        int from = cats.ToList().IndexOf(dragged);
+        if (slot is not { } s || from < 0 || s == from || s == from + 1) return null;
+        return (s, edges[s].Node, edges[s].After);
+    }
+
+    private void MoveCategory(CategoryConfig cat, int slot)
+    {
+        if (_lib == null || !_lib.Categories.Contains(cat)) return;
+        _lib.MoveCategory(cat, slot);
+        SaveSettings();
+        var offset = FilterTree.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0;
+        BuildColumns();
+        BuildPickers();
+        BuildTree();
+        FilterTree.UpdateLayout();
+        FilterTree.FindDescendant<ScrollViewer>()?.ScrollToVerticalOffset(offset);
+    }
+
+    #endregion
+
     #region 拖曳卡片到左側樹
 
     /// <summary>程式內拖曳卡片用的資料格式，內容是 List&lt;Card&gt;。</summary>
@@ -1831,6 +2023,7 @@ public partial class MainWindow : Window
     /// <summary>標示拖曳經過的節點。</summary>
     private void SetDropNode(FilterNode? node)
     {
+        if (node == null) ShowInsertLine(null, false);
         if (node == _dropNode) return;
         if (_dropNode != null) _dropNode.IsDropTarget = false;
         _dropNode = node;
@@ -1838,8 +2031,39 @@ public partial class MainWindow : Window
         if (node != null) node.IsDropTarget = true;
     }
 
+    private InsertionAdorner? _insertLine;
+    private (FilterNode? Node, bool After) _insertAt;
+
+    /// <summary>拖曳分類時在落點畫插入線；node 為 null 時拿掉。</summary>
+    private void ShowInsertLine(FilterNode? node, bool after)
+    {
+        if (_insertAt == (node, after) && (node == null || _insertLine != null)) return;
+        _insertAt = (node, after);
+        if (_insertLine != null)
+        {
+            System.Windows.Documents.AdornerLayer.GetAdornerLayer(_insertLine.AdornedElement)?.Remove(_insertLine);
+            _insertLine = null;
+        }
+        if (node == null || FilterTree.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem item
+            || System.Windows.Documents.AdornerLayer.GetAdornerLayer(item) is not { } layer)
+            return;
+        var brush = TryFindResource("AccentFillColorDefaultBrush") as System.Windows.Media.Brush ?? SystemColors.HighlightBrush;
+        _insertLine = new InsertionAdorner(item, after, brush);
+        layer.Add(_insertLine);
+    }
+
     private void FilterTree_DragOver(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
+        {
+            // 只畫插入線，不反白目標分類（反白看起來像要放進分類裡）
+            var slot = CategorySlotAt(e, dragged);
+            ShowInsertLine(slot?.Node, slot?.After ?? false);
+            AutoScrollTree(e);
+            e.Effects = slot != null ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
         bool cards = e.Data.GetDataPresent(CardsFormat);
         bool files = _lib != null && e.Data.GetDataPresent(DataFormats.FileDrop);
         if (!cards && !files) return;
@@ -1879,6 +2103,14 @@ public partial class MainWindow : Window
 
     private void FilterTree_Drop(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(CategoryFormat) is CategoryConfig dragged)
+        {
+            e.Handled = true;
+            var slot = CategorySlotAt(e, dragged);
+            SetDropNode(null);
+            if (slot != null) MoveCategory(dragged, slot.Value.Slot);
+            return;
+        }
         // 從外面拖進來的檔案交給視窗的匯入處理
         if (e.Data.GetData(CardsFormat) is not List<Card> cards) return;
         e.Handled = true;
@@ -2442,7 +2674,7 @@ public partial class MainWindow : Window
             catch (Exception) { }
             finally { _snapshotGate.Release(); }
         }
-        _ = LoadSectionAsync();
+        await LoadSectionAsync();
     }
 
     /// <summary>

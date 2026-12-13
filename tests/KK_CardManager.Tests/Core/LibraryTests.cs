@@ -278,6 +278,97 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void 新增子分類會建立空資料夾()
+    {
+        var lib = TestLibrary.Load(_tmp);
+        var work = lib.Cat("作品");
+
+        Assert.Equal("#遊戲", lib.CreateItem(work, null, " #遊戲 "));
+        Assert.Equal(@"#遊戲\某作品", lib.CreateItem(work, "#遊戲", "某作品"));
+        Assert.True(Directory.Exists(Path.Combine(lib.CategoryDir(work), "#遊戲", "某作品")));
+        Assert.Equal(["#遊戲", @"#遊戲\某作品"], lib.Items["作品"]);
+        Assert.Equal(["#遊戲", @"#遊戲\某作品"], Reload().Items["作品"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a:b")]
+    [InlineData("甲")]
+    [InlineData("#Fevorite")]
+    public void 不能新增的子分類名稱(string name)
+    {
+        var lib = TestLibrary.Load(_tmp);
+        var author = lib.Cat("作者");
+        lib.CreateItem(author, null, "甲");
+
+        Assert.Throws<InvalidOperationException>(() => lib.CreateItem(author, null, name));
+        Assert.Equal(["甲"], lib.Items["作者"]);
+    }
+
+    [Fact]
+    public void 新增分類會建立資料夾_沿用裡面已有的項目()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        _tmp.Write(Path.Combine(lib.Root, "系列", "甲", "a.png"), File.ReadAllBytes(card.Paths[0]));
+        lib = Reload();
+
+        var cat = lib.AddCategory(" 系列 ");
+
+        Assert.Equal(["作者", "作品", "系列"], lib.Categories.Select(c => c.Name));
+        Assert.Equal(["甲"], lib.Items["系列"]);
+        Assert.Contains(lib.Cards, c => c.TagsOf("系列").Count > 0);
+        Assert.True(Directory.Exists(lib.CategoryDir(cat)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a/b")]
+    [InlineData("a,b")]
+    [InlineData("作者")]
+    [InlineData("new")]
+    public void 不能新增的分類名稱(string name)
+    {
+        var lib = TestLibrary.Load(_tmp);
+        Assert.Throws<InvalidOperationException>(() => lib.AddCategory(name));
+        Assert.Equal(["作者", "作品"], lib.Categories.Select(c => c.Name));
+    }
+
+    [Fact]
+    public void 刪除分類只從清單拿掉()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
+
+        lib.RemoveCategory(author);
+
+        Assert.Equal(["作品"], lib.Categories.Select(c => c.Name));
+        Assert.Empty(card.TagsOf("作者"));
+        Assert.True(Directory.Exists(Path.Combine(lib.Root, "作者", "甲")));
+        lib.AddCategory("作者");
+        Assert.Equal(["甲"], card.TagsOf("作者"));
+    }
+
+    [Fact]
+    public void 拖移分類插到間隔裡()
+    {
+        var lib = TestLibrary.Load(_tmp);
+        lib.AddCategory("系列");
+        string[] Names() => lib.Categories.Select(c => c.Name).ToArray();
+
+        lib.MoveCategory(lib.Cat("作者"), 3);
+        Assert.Equal(["作品", "系列", "作者"], Names());
+        lib.MoveCategory(lib.Cat("作者"), 0);
+        Assert.Equal(["作者", "作品", "系列"], Names());
+        lib.MoveCategory(lib.Cat("系列"), 1);
+        Assert.Equal(["作者", "系列", "作品"], Names());
+        // 放回原本的位置（自己上方或下方的間隔）不變
+        lib.MoveCategory(lib.Cat("系列"), 1);
+        lib.MoveCategory(lib.Cat("系列"), 2);
+        Assert.Equal(["作者", "系列", "作品"], Names());
+    }
+
+    [Fact]
     public void 刪除項目時資料夾裡有其他檔案就保留資料夾()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

@@ -119,6 +119,59 @@ public sealed class Library
 
     public string CategoryDir(CategoryConfig cat) => Combine(Root, cat.Folder);
 
+    #region 類別
+
+    /// <summary>新增類別：在區塊根目錄建立同名資料夾；已經有這個資料夾時直接沿用，裡面的子資料夾就是項目。</summary>
+    public CategoryConfig AddCategory(string name)
+    {
+        name = CategoryRename.CheckName(name);
+        var folder = FileUtil.CheckItemPath(name);
+        if (Categories.Any(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                || c.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"已經有「{name}」這個分類了");
+        if (folder.Equals(Section.InboxFolder, StringComparison.OrdinalIgnoreCase)
+            || folder.Equals(Section.EffectiveFavoriteFolder, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"「{name}」是保留的資料夾名稱");
+        EnsureDir(Combine(Root, folder));
+        var cat = new CategoryConfig { Name = name, Folder = folder };
+        Section.Categories = [.. Categories, cat];
+        ReloadCategories();
+        return cat;
+    }
+
+    /// <summary>刪除類別：只從設定拿掉，資料夾和裡面的卡片都不動。</summary>
+    public void RemoveCategory(CategoryConfig cat)
+    {
+        Section.Categories = Categories.Where(c => c != cat).ToList();
+        Items.Remove(cat.Name);
+        ReloadCategories();
+    }
+
+    /// <summary>
+    /// 把類別移到第 <paramref name="slot"/> 個間隔：0 是最前面，類別數是最後面，以移動前的順序算
+    /// （例如拖到第 2 個類別上方就是 2）。
+    /// </summary>
+    public void MoveCategory(CategoryConfig cat, int slot)
+    {
+        var list = Categories.ToList();
+        int from = list.IndexOf(cat);
+        if (from < 0 || slot < 0 || slot > list.Count) return;
+        list.RemoveAt(from);
+        list.Insert(slot > from ? slot - 1 : slot, cat);
+        Section.Categories = list;
+    }
+
+    /// <summary>類別增減後，重新整理項目、最愛項目和卡片的 tag。</summary>
+    private void ReloadCategories()
+    {
+        foreach (var cat in Categories) Items[cat.Name] = ScanItems(cat);
+        _favoriteItems.Clear();
+        ScanFavoriteItems();
+        foreach (var card in Cards) RebuildTags(card);
+    }
+
+    #endregion
+
     private List<string> ScanItems(CategoryConfig cat)
     {
         var dir = CategoryDir(cat);
@@ -397,6 +450,24 @@ public sealed class Library
             if (!list.Contains(sub, StringComparer.OrdinalIgnoreCase)) list.Add(sub);
         }
         list.Sort(StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    /// <summary>
+    /// 建立空的子分類資料夾：<paramref name="parent"/> 是上層項目，null 代表直接建在類別底下。傳回新的項目路徑。
+    /// </summary>
+    public string CreateItem(CategoryConfig cat, string? parent, string name)
+    {
+        var item = FileUtil.CheckItemPath(name);
+        if (parent != null) item = Path.Combine(parent, item);
+        var display = item.Replace('\\', '/');
+        var dir = Path.Combine(CategoryDir(cat), item);
+        if (cat.Folder.Length == 0 && IsReservedTopFolder(item)
+            || FavoriteDir != null && (IsUnder(dir, FavoriteDir) || IsUnder(dir, ItemFavoriteDir(cat)!)))
+            throw new InvalidOperationException($"「{display}」是保留的資料夾名稱");
+        if (Path.Exists(dir)) throw new InvalidOperationException($"已經有「{display}」了");
+        EnsureDir(dir);
+        AddItem(cat, item);
+        return item;
     }
 
     /// <summary>項目本身或它底下子資料夾的 tag。</summary>

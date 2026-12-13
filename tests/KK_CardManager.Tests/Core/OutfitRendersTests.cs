@@ -18,6 +18,25 @@ public sealed class OutfitRendersTests : IDisposable
     private string Patchers => _tmp[@"game\BepInEx\patchers"];
 
     [Fact]
+    public void 清理時刪掉舊畫法版本的預覽圖_留下目前版本的()
+    {
+        var card = _tmp.Write("a.png", FakeCard.Chara("春野", "櫻"));
+        var current = Directory.CreateDirectory(OutfitRenders.OutputDir(card)).FullName;
+        File.WriteAllBytes(Path.Combine(current, "0.png"), Png(2));
+        var cache = Path.GetDirectoryName(current)!;
+        var hash = Path.GetFileName(current).Split('-')[0];
+        var noSuffix = Directory.CreateDirectory(Path.Combine(cache, hash)).FullName;
+        var older = Directory.CreateDirectory(Path.Combine(cache, hash + "-1")).FullName;
+        File.WriteAllBytes(Path.Combine(older, "0.png"), Png(2));
+
+        OutfitRenders.CleanupOldRenders();
+
+        Assert.True(File.Exists(Path.Combine(current, "0.png")));
+        Assert.False(Directory.Exists(noSuffix));
+        Assert.False(Directory.Exists(older));
+    }
+
+    [Fact]
     public void 重複讀預覽圖時只重讀改過的檔案()
     {
         var dir = Directory.CreateDirectory(_tmp["renders"]).FullName;

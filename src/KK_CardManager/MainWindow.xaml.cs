@@ -121,6 +121,7 @@ public partial class MainWindow : Window
         // 要在 InstallGamePlugin 之前：外掛有更新時順便結束還開著舊版的背景遊戲
         StartGamePreview();
         InstallGamePlugin();
+        _ = Task.Run(OutfitRenders.CleanupOldRenders);
     }
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)

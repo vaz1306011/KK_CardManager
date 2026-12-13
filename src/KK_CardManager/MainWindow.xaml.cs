@@ -752,6 +752,14 @@ public partial class MainWindow : Window
     /// </summary>
     private void FilterTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // 點在展開節點底下的縮排空白時，不要選到上層的節點（和樹的空白處一樣什麼都不做）
+        if ((e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>() != null
+            && NodeRowAt(e.OriginalSource, e.GetPosition) == null)
+        {
+            _categoryDrag = null;
+            e.Handled = true;
+            return;
+        }
         if (HandleTreeMultiSelectClick(e)) return;
         RecordCategoryDragStart(e);
         if (FilterTree.IsKeyboardFocusWithin) return;
@@ -1842,7 +1850,7 @@ public partial class MainWindow : Window
         var source = e.OriginalSource as DependencyObject;
         // 按展開箭頭不算
         if (source?.FindAncestor<System.Windows.Controls.Primitives.ToggleButton>() != null) return;
-        if (CategoryNodeConfig(NodeAt(e.OriginalSource)) is { } cat)
+        if (CategoryNodeConfig(NodeRowAt(e.OriginalSource, e.GetPosition)) is { } cat)
             _categoryDrag = (e.GetPosition(FilterTree), cat);
     }
 

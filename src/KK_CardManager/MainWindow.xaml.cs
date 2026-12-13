@@ -784,6 +784,32 @@ public partial class MainWindow : Window
         return true;
     }
 
+    /// <summary>
+    /// 按住 Ctrl 加選的項目也畫出選取時左邊那條豎槓（Fluent 樣板裡的 ActiveRectangle），名稱不反白。
+    /// 樣板原本只在選取時顯示它，改成綁定選取或加選其中之一。
+    /// </summary>
+    private void FilterTreeItem_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TreeViewItem tvi
+            || tvi.Template?.FindName("ActiveRectangle", tvi) is not FrameworkElement bar
+            || BindingOperations.IsDataBound(bar, VisibilityProperty)) return;
+        var binding = new MultiBinding { Converter = AnyTrueToVisibility.Instance };
+        binding.Bindings.Add(new Binding(nameof(TreeViewItem.IsSelected)) { Source = tvi });
+        binding.Bindings.Add(new Binding(nameof(FilterNode.IsMultiSelected)));
+        bar.SetBinding(VisibilityProperty, binding);
+    }
+
+    private sealed class AnyTrueToVisibility : IMultiValueConverter
+    {
+        public static readonly AnyTrueToVisibility Instance = new();
+
+        public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            values.Any(v => v is true) ? Visibility.Visible : Visibility.Collapsed;
+
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
+
     private bool _bringingIntoView;
 
     /// <summary>

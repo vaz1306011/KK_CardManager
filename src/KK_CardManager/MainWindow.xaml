@@ -138,6 +138,7 @@
                                 <Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolToVis}}" />
                                 <!-- 要在節點上攔，事件往上傳到樹裡的 ScrollViewer 就已經被處理掉了 -->
                                 <EventSetter Event="RequestBringIntoView" Handler="FilterTree_RequestBringIntoView" />
+                                <EventSetter Event="Loaded" Handler="FilterTreeItem_Loaded" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsSeparator}" Value="True">
                                         <Setter Property="Focusable" Value="False" />
@@ -151,10 +152,6 @@
                             <HierarchicalDataTemplate DataType="{x:Type local:FilterNode}" ItemsSource="{Binding Children}">
                                 <!-- 每個節點都往右挪一點，展開箭頭和名稱中間才放得下星星 -->
                                 <Grid Margin="6,0,0,0">
-                                    <!-- 按住 Ctrl 加選的項目 -->
-                                    <Rectangle Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.3"
-                                               Margin="-3,-1" RadiusX="3" RadiusY="3" IsHitTestVisible="False"
-                                               Visibility="{Binding IsMultiSelected, Converter={StaticResource BoolToVis}}" />
                                     <!-- 星星用負邊距掛在名稱左邊（展開箭頭和名稱中間的空白），名稱才會跟沒有星星的節點對齊 -->
                                     <TextBlock Text="★" FontSize="15" Margin="-17,0,0,0" VerticalAlignment="Center"
                                                HorizontalAlignment="Left" Foreground="#FFC83D" IsHitTestVisible="False"

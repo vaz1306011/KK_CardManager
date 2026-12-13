@@ -25,7 +25,7 @@ The folder structure itself is the tag data. There is no separate database, so t
 
 ## Features
 
-- An Explorer-like list: thumbnail, name, size, last modified, import time and a column for each category's tags, all sortable
+- An Explorer-like list: thumbnail, name, size, last modified, import time and a column for each category's tags, all sortable. Selecting an author or series on the left hides that column
 - The scene section also has a scene time column: the animation length set in the scene's Timeline, blank for cards without Timeline data
 - Tag menu at the top: tick items of each category for the selected cards (a category can have several, for example multiple authors or works). Items the cards already have are listed first; you can search or type a new item
 - Filter by category / item on the left. An item includes the cards in its subfolders, and the tree has its own search box

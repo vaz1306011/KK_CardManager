@@ -66,6 +66,15 @@ public sealed class FilterNode : INotifyPropertyChanged
         set { _isDropTarget = value; OnPropertyChanged(nameof(IsDropTarget)); }
     }
 
+    /// <summary>
+    /// 選到某個項目（或「（未設定）」）時，那個類別的欄位只是重複選到的內容，不用顯示；
+    /// 回傳那個欄位的 key，其他節點回傳 null。子項目也算在選到的項目裡（例如作者底下再分資料夾）。
+    /// </summary>
+    public string? RedundantColumn =>
+        Category?.Name is { } name ? "cat:" + name
+        : Key.StartsWith("none:") ? "cat:" + Key["none:".Length..]
+        : null;
+
     public IEnumerable<FilterNode> SelfAndDescendants() =>
         Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
 

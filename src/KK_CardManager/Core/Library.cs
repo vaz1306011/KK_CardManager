@@ -374,6 +374,19 @@ public sealed class Library
         RebuildTags(card);
     }
 
+    /// <summary>
+    /// 把卡片在某類別的項目換成 <paramref name="to"/>：先加上新項目，再拿掉 <paramref name="from"/>（含底下子資料夾）的 tag；
+    /// <paramref name="from"/> 是 null 時拿掉這個類別其他所有 tag。先加再拿，卡片不會先被放回未分類資料夾。
+    /// </summary>
+    public void MoveTag(Card card, CategoryConfig cat, string? from, string to)
+    {
+        AddTag(card, cat, to);
+        to = FileUtil.CheckItemPath(to);
+        foreach (var t in card.TagsOf(cat.Name).ToList())
+            if (!t.Equals(to, StringComparison.OrdinalIgnoreCase) && (from == null || IsItemOrChild(t, from)))
+                RemoveTag(card, cat, t);
+    }
+
     private void AddItem(CategoryConfig cat, string item)
     {
         var list = Items[cat.Name];

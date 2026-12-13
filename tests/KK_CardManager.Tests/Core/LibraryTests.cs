@@ -99,6 +99,36 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void 換tag只拿掉來源項目和底下的_其他項目保留()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, @"甲\子");
+        lib.AddTag(card, author, "乙");
+        lib.SetInTest(card, false);
+
+        lib.MoveTag(card, author, "甲", "丙");
+        Assert.Equal(new[] { "丙", "乙" }.Order(), card.TagsOf("作者").Order());
+        Assert.False(card.InTest);
+        Assert.Equal(new[] { "丙", "乙" }.Order(), Only(Reload()).TagsOf("作者").Order());
+    }
+
+    [Fact]
+    public void 換tag來源是整個類別時拿掉其他所有項目_換到原本就有的項目不會被拿掉()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
+        lib.AddTag(card, author, "乙");
+
+        lib.MoveTag(card, author, null, "乙");
+        Assert.Equal(["乙"], card.TagsOf("作者"));
+
+        lib.MoveTag(card, author, "乙", "乙");
+        Assert.Equal(["乙"], card.TagsOf("作者"));
+    }
+
+    [Fact]
     public void 手動放進new的不會因為加tag被拿掉()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);

@@ -67,18 +67,13 @@ public sealed class FilterNode : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 選到某個項目（或「（未設定）」）時，那個類別的欄位如果每張卡都只是重複選到的項目，就不用顯示；
-    /// 回傳那個欄位的 key，沒有時回傳 null。有卡片在子項目或同時掛了別的項目時內容不一樣，照常顯示。
+    /// 選到某個項目（或「（未設定）」）時，那個類別的欄位只是重複選到的內容，不用顯示；
+    /// 回傳那個欄位的 key，其他節點回傳 null。子項目也算在選到的項目裡（例如作者底下再分資料夾）。
     /// </summary>
-    public string? RedundantColumn(IEnumerable<Card> cards)
-    {
-        var category = Category?.Name ?? (Key.StartsWith("none:") ? Key["none:".Length..] : null);
-        if (category == null) return null;
-        var expected = Item?.Replace('\\', '/') ?? "";
-        return cards.Where(Match).All(c => c[category].Equals(expected, StringComparison.OrdinalIgnoreCase))
-            ? "cat:" + category
-            : null;
-    }
+    public string? RedundantColumn =>
+        Category?.Name is { } name ? "cat:" + name
+        : Key.StartsWith("none:") ? "cat:" + Key["none:".Length..]
+        : null;
 
     public IEnumerable<FilterNode> SelfAndDescendants() =>
         Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);

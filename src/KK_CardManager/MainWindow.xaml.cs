@@ -587,8 +587,8 @@ public partial class MainWindow : Window
     private void RefreshView()
     {
         if (_view == null) return;
-        // 換了篩選或改了 tag，要藏的欄位可能不一樣
-        var redundant = _filter?.RedundantColumn(_cards);
+        // 換了篩選，要藏的欄位可能不一樣
+        var redundant = _filter?.RedundantColumn;
         if (redundant != _redundantColumn)
         {
             _redundantColumn = redundant;

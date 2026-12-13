@@ -1800,39 +1800,51 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 目前左側選的節點屬於哪個類別：項目節點連項目一起回傳，類別本身或「（未設定）」項目是 null；
+    /// 左側選的節點屬於哪個類別：項目節點連項目一起回傳，類別本身或「（未設定）」項目是 null；
     /// 不屬於任何類別（全部、最愛等）時類別是 null。
     /// </summary>
-    private (CategoryConfig? Cat, string? Item) FilterScope()
+    private (CategoryConfig? Cat, string? Item) ScopeOf(FilterNode node)
     {
-        if (_lib == null || _filter == null) return (null, null);
-        if (_filter is { Category: { } cat, Item: { } item }) return (cat, item);
-        var name = _filter.Key.StartsWith("cat:") ? _filter.Key["cat:".Length..]
-            : _filter.Key.StartsWith("none:") ? _filter.Key["none:".Length..]
+        if (_lib == null) return (null, null);
+        if (node is { Category: { } cat, Item: { } item }) return (cat, item);
+        var name = node.Key.StartsWith("cat:") ? node.Key["cat:".Length..]
+            : node.Key.StartsWith("none:") ? node.Key["none:".Length..]
             : null;
         return (name == null ? null : _lib.Categories.FirstOrDefault(c => c.Name == name), null);
     }
 
+    /// <summary>目前檢視的節點（含按住 Ctrl 加選的項目）各自屬於哪個類別，見 <see cref="ScopeOf"/>。</summary>
+    private List<(CategoryConfig? Cat, string? Item, bool IsCategory)> FilterScopes() =>
+        _filter == null ? []
+        : _extraFilters.Prepend(_filter)
+            .Select(n => ScopeOf(n) is var (c, i) ? (c, i, n.Key.StartsWith("cat:")) : default)
+            .ToList();
+
     /// <summary>
-    /// 拖卡片放到項目節點時是換掉 tag 還是多加一個：和目前檢視的節點同一個類別時預設換掉，
+    /// 拖卡片放到項目節點時是換掉 tag 還是多加一個：和目前檢視的節點（含加選的）同一個類別時預設換掉，
     /// 不同類別時預設加上；按著 Ctrl 反過來。最愛卡片和其他節點一律是加上。
     /// </summary>
     private bool DropMoves(FilterNode node, DragDropKeyStates keys)
     {
         if (node.Category is not { } cat || node.Item == null) return false;
-        bool sameCategory = FilterScope().Cat?.Name == cat.Name;
+        bool sameCategory = FilterScopes().Any(s => s.Cat?.Name == cat.Name);
         return sameCategory != keys.HasFlag(DragDropKeyStates.ControlKey);
     }
 
-    /// <summary>把卡片在節點的類別裡換到這個項目：拿掉目前檢視的項目（檢視整個類別時拿掉該類別所有其他項目），加上新項目。</summary>
+    /// <summary>
+    /// 把卡片在節點的類別裡換到這個項目：拿掉目前檢視的項目和加選的項目（檢視整個類別時拿掉該類別所有其他項目），加上新項目。
+    /// </summary>
     private void MoveCardsToNode(FilterNode node, List<Card> cards)
     {
         if (_lib == null || node is not { Category: { } cat, Item: { } item } || cards.Count == 0) return;
         var lib = _lib;
-        var (scopeCat, scopeItem) = FilterScope();
-        var from = scopeCat?.Name == cat.Name ? scopeItem : null;
+        var scopes = FilterScopes().Where(s => s.Cat?.Name == cat.Name).ToList();
+        // 沒在看這個類別（按 Ctrl 換 tag）或看的是整個類別時，換掉這個類別所有其他 tag
+        IReadOnlyCollection<string>? from = scopes.Count == 0 || scopes.Any(s => s.IsCategory)
+            ? null
+            : scopes.Where(s => s.Item != null).Select(s => s.Item!).ToList();
         Record($"移到{cat.Name}「{item.Replace('\\', '/')}」{CountText(cards)}", cards,
-            () => ChangeTags(cat, cards, c => lib.MoveTag(c, cat, from == null ? null : [from], item), true));
+            () => ChangeTags(cat, cards, c => lib.MoveTag(c, cat, from, item), true));
     }
 
     #endregion

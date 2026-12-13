@@ -99,18 +99,45 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
-    public void 換tag只拿掉來源項目和底下的_其他項目保留()
+    public void 換tag只拿掉來源項目本身_底下子資料夾和其他項目保留()
     {
         var (lib, card) = TestLibrary.WithOneCard(_tmp);
         var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
         lib.AddTag(card, author, @"甲\子");
         lib.AddTag(card, author, "乙");
         lib.SetInTest(card, false);
 
-        lib.MoveTag(card, author, "甲", "丙");
-        Assert.Equal(new[] { "丙", "乙" }.Order(), card.TagsOf("作者").Order());
+        lib.MoveTag(card, author, ["甲"], "丙");
+        string[] expected = ["丙", @"甲\子", "乙"];
+        Assert.Equal(expected.Order(), card.TagsOf("作者").Order());
         Assert.False(card.InTest);
-        Assert.Equal(new[] { "丙", "乙" }.Order(), Only(Reload()).TagsOf("作者").Order());
+        Assert.Equal(expected.Order(), Only(Reload()).TagsOf("作者").Order());
+    }
+
+    [Fact]
+    public void 換tag換到原本的項目時不拿掉子資料夾()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
+        lib.AddTag(card, author, @"甲\子");
+
+        lib.MoveTag(card, author, ["甲"], "甲");
+        Assert.Equal(new[] { "甲", @"甲\子" }.Order(), card.TagsOf("作者").Order());
+    }
+
+    [Fact]
+    public void 換tag可以一次拿掉多個來源項目()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var author = lib.Cat("作者");
+        lib.AddTag(card, author, "甲");
+        lib.AddTag(card, author, "乙");
+        lib.AddTag(card, author, "丁");
+
+        lib.MoveTag(card, author, ["甲", "乙"], "丙");
+        Assert.Equal(new[] { "丙", "丁" }.Order(), card.TagsOf("作者").Order());
     }
 
     [Fact]
@@ -124,7 +151,7 @@ public sealed class LibraryTests : IDisposable
         lib.MoveTag(card, author, null, "乙");
         Assert.Equal(["乙"], card.TagsOf("作者"));
 
-        lib.MoveTag(card, author, "乙", "乙");
+        lib.MoveTag(card, author, ["乙"], "乙");
         Assert.Equal(["乙"], card.TagsOf("作者"));
     }
 

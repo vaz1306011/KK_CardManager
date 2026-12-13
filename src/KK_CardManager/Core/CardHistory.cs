@@ -169,6 +169,64 @@ public sealed class CardHistory
         Blobs.Collect(UsedHashes());
     }
 
+    /// <summary>
+    /// 資料夾整個搬走（例如類別改名）後，紀錄裡在 <paramref name="oldDirs"/> 底下的卡片、資料夾和 junction 目標
+    /// 換成 <paramref name="newDir"/> 底下的路徑，之後復原、重做才會作用在新的資料夾。
+    /// <paramref name="oldDirs"/> 可以同時給原本的路徑和解析 junction 後的真實路徑。
+    /// </summary>
+    public void MovePaths(IReadOnlyList<string> oldDirs, string newDir)
+    {
+        string? Map(string? path)
+        {
+            if (path == null) return null;
+            foreach (var old in oldDirs)
+            {
+                var o = Path.TrimEndingDirectorySeparator(old);
+                if (path.Equals(o, StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith(o + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return Path.TrimEndingDirectorySeparator(newDir) + path[o.Length..];
+            }
+            return path;
+        }
+
+        bool changed = false;
+        lock (_lock)
+        {
+            void MapState(CardState? state)
+            {
+                if (state == null) return;
+                var mapped = state.Paths.Select(p => Map(p)!).ToList();
+                if (mapped.SequenceEqual(state.Paths)) return;
+                state.Paths = mapped;
+                changed = true;
+            }
+
+            void MapDir(DirState state)
+            {
+                var (path, target) = (Map(state.Path)!, Map(state.Target));
+                if (path == state.Path && target == state.Target) return;
+                (state.Path, state.Target) = (path, target);
+                changed = true;
+            }
+
+            foreach (var e in Entries)
+            {
+                foreach (var c in e.Cards)
+                {
+                    MapState(c.Before);
+                    MapState(c.After);
+                }
+                foreach (var d in e.Dirs)
+                {
+                    MapDir(d.Before);
+                    MapDir(d.After);
+                }
+            }
+            if (changed) Save();
+        }
+        if (changed) Changed?.Invoke();
+    }
+
     /// <summary>從目前位置走到 <paramref name="target"/> 要依序套用的動作（復原時由新到舊）。</summary>
     public List<(HistoryEntry Entry, bool Undo)> StepsTo(int target)
     {

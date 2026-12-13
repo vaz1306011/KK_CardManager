@@ -762,9 +762,39 @@ public partial class MainWindow : Window
         }
         if (HandleTreeMultiSelectClick(e)) return;
         RecordCategoryDragStart(e);
+        _pendingCategoryClick = null;
+        // 按在其他分類上時先不選，放開時沒有拖曳才選；拖曳分類調整順序時清單不會先跳到那個分類
+        if (_categoryDrag != null && e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None
+            && NodeRowAt(e.OriginalSource, e.GetPosition) is { } pressed && pressed != _filter)
+        {
+            _pendingCategoryClick = pressed;
+            e.Handled = true;
+            return;
+        }
+        SuppressFirstClickScroll();
+    }
+
+    /// <summary>樹還沒有焦點時，這次點擊不讓樹捲到原本選取的節點。</summary>
+    private void SuppressFirstClickScroll()
+    {
         if (FilterTree.IsKeyboardFocusWithin) return;
         _treeFirstClick = true;
         Dispatcher.BeginInvoke(() => _treeFirstClick = false, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>按下時先不選的分類節點，放開時沒有拖曳就選它。</summary>
+    private FilterNode? _pendingCategoryClick;
+
+    private void FilterTree_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pendingCategoryClick is not { } node) return;
+        _pendingCategoryClick = null;
+        _categoryDrag = null;
+        if (!_filterRoots.Contains(node)) return;
+        e.Handled = true;
+        SuppressFirstClickScroll();
+        SelectNode(node);
+        (FilterTree.ItemContainerGenerator.ContainerFromItem(node) as TreeViewItem)?.Focus();
     }
 
     /// <summary>
@@ -1352,6 +1382,8 @@ public partial class MainWindow : Window
     /// <summary>右鍵選單只顯示點到的節點能用的選項，一個都沒有就不開。</summary>
     private void FilterTree_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        // 用鍵盤（Shift+F10、選單鍵）開的選單沒有經過右鍵按下，用目前選取的節點，不沿用上次右鍵點到的
+        if (e.CursorLeft < 0 || e.CursorTop < 0) _menuNode = FilterTree.SelectedItem as FilterNode;
         var node = _menuNode;
         var lib = _lib;
         bool isItem = node is { Category: not null, Item: not null } && lib != null;
@@ -1800,37 +1832,49 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 目前左側選的節點屬於哪個類別：項目節點連項目一起回傳，類別本身或「（未設定）」項目是 null；
+    /// 左側選的節點屬於哪個類別：項目節點連項目一起回傳，類別本身或「（未設定）」項目是 null；
     /// 不屬於任何類別（全部、最愛等）時類別是 null。
     /// </summary>
-    private (CategoryConfig? Cat, string? Item) FilterScope()
+    private (CategoryConfig? Cat, string? Item) ScopeOf(FilterNode node)
     {
-        if (_lib == null || _filter == null) return (null, null);
-        if (_filter is { Category: { } cat, Item: { } item }) return (cat, item);
-        var name = _filter.Key.StartsWith("cat:") ? _filter.Key["cat:".Length..]
-            : _filter.Key.StartsWith("none:") ? _filter.Key["none:".Length..]
+        if (_lib == null) return (null, null);
+        if (node is { Category: { } cat, Item: { } item }) return (cat, item);
+        var name = node.Key.StartsWith("cat:") ? node.Key["cat:".Length..]
+            : node.Key.StartsWith("none:") ? node.Key["none:".Length..]
             : null;
         return (name == null ? null : _lib.Categories.FirstOrDefault(c => c.Name == name), null);
     }
 
+    /// <summary>目前檢視的節點（含按住 Ctrl 加選的項目）各自屬於哪個類別，見 <see cref="ScopeOf"/>。</summary>
+    private List<(CategoryConfig? Cat, string? Item, bool IsCategory)> FilterScopes() =>
+        _filter == null ? []
+        : _extraFilters.Prepend(_filter)
+            .Select(n => ScopeOf(n) is var (c, i) ? (c, i, n.Key.StartsWith("cat:")) : default)
+            .ToList();
+
     /// <summary>
-    /// 拖卡片放到項目節點時是換掉 tag 還是多加一個：和目前檢視的節點同一個類別時預設換掉，
+    /// 拖卡片放到項目節點時是換掉 tag 還是多加一個：和目前檢視的節點（含加選的）同一個類別時預設換掉，
     /// 不同類別時預設加上；按著 Ctrl 反過來。最愛卡片和其他節點一律是加上。
     /// </summary>
     private bool DropMoves(FilterNode node, DragDropKeyStates keys)
     {
         if (node.Category is not { } cat || node.Item == null) return false;
-        bool sameCategory = FilterScope().Cat?.Name == cat.Name;
+        bool sameCategory = FilterScopes().Any(s => s.Cat?.Name == cat.Name);
         return sameCategory != keys.HasFlag(DragDropKeyStates.ControlKey);
     }
 
-    /// <summary>把卡片在節點的類別裡換到這個項目：拿掉目前檢視的項目（檢視整個類別時拿掉該類別所有其他項目），加上新項目。</summary>
+    /// <summary>
+    /// 把卡片在節點的類別裡換到這個項目：拿掉目前檢視的項目和加選的項目（檢視整個類別時拿掉該類別所有其他項目），加上新項目。
+    /// </summary>
     private void MoveCardsToNode(FilterNode node, List<Card> cards)
     {
         if (_lib == null || node is not { Category: { } cat, Item: { } item } || cards.Count == 0) return;
         var lib = _lib;
-        var (scopeCat, scopeItem) = FilterScope();
-        var from = scopeCat?.Name == cat.Name ? scopeItem : null;
+        var scopes = FilterScopes().Where(s => s.Cat?.Name == cat.Name).ToList();
+        // 沒在看這個類別（按 Ctrl 換 tag）或看的是整個類別時，換掉這個類別所有其他 tag
+        IReadOnlyCollection<string>? from = scopes.Count == 0 || scopes.Any(s => s.IsCategory)
+            ? null
+            : scopes.Where(s => s.Item != null).Select(s => s.Item!).ToList();
         Record($"移到{cat.Name}「{item.Replace('\\', '/')}」{CountText(cards)}", cards,
             () => ChangeTags(cat, cards, c => lib.MoveTag(c, cat, from, item), true));
     }
@@ -1859,7 +1903,9 @@ public partial class MainWindow : Window
         if (_categoryDrag is not var (start, cat)) return;
         if (e.LeftButton != MouseButtonState.Pressed)
         {
+            // 在樹外面放開的，不算點擊
             _categoryDrag = null;
+            _pendingCategoryClick = null;
             return;
         }
         var d = e.GetPosition(FilterTree) - start;
@@ -1867,6 +1913,7 @@ public partial class MainWindow : Window
             && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
 
         _categoryDrag = null;
+        _pendingCategoryClick = null;
         DragDrop.DoDragDrop(FilterTree, new DataObject(CategoryFormat, cat), DragDropEffects.Move);
         SetDropNode(null);
     }
@@ -2641,6 +2688,11 @@ public partial class MainWindow : Window
         var input = await Dialog.InputAsync(this, $"把類別「{oldName}」改名為：", Title, oldName);
         if (input == null || input.Trim() == oldName || _lib != lib || !lib.Categories.Contains(cat)) return;
 
+        var oldFolder = cat.Folder;
+        var oldDir = lib.CategoryDir(cat);
+        string oldReal;
+        try { oldReal = HardLink.GetFinalPath(oldDir); }
+        catch (Exception) { oldReal = oldDir; }
         List<string> failed;
         try
         {
@@ -2649,14 +2701,35 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxImage.Warning);
+            // 資料夾已經搬過去才失敗時，照實際的資料夾存檔並重新讀取，畫面才不會還指著舊路徑
+            if (cat.Folder != oldFolder)
+            {
+                MoveHistoryPaths(oldFolder, cat, [oldDir, oldReal]);
+                await ReloadAfterCategoryChangeAsync();
+            }
             return;
         }
         var newName = cat.Name;
+        // 資料夾搬了：歷史紀錄裡舊資料夾的路徑換成新的，復原以前的動作才不會作用在已經不存在的舊資料夾
+        MoveHistoryPaths(oldFolder, cat, [oldDir, oldReal]);
         _treeRemap = k => CategoryRename.RemapKey(k, oldName, newName);
         if (_sortKey == "cat:" + oldName) _sortKey = "cat:" + newName;
         await ReloadAfterCategoryChangeAsync();
         if (failed.Count > 0)
             Dialog.Show(this, "改名完成，但以下最愛項目無法重建，請重新加入最愛：\n" + string.Join("\n", failed), Title);
+    }
+
+    private void MoveHistoryPaths(string oldFolder, CategoryConfig cat, string[] oldDirs)
+    {
+        if (_lib == null || cat.Folder == oldFolder) return;
+        try
+        {
+            _history.MovePaths(oldDirs, _lib.CategoryDir(cat));
+        }
+        catch (Exception)
+        {
+            // 紀錄存不了只影響之後的復原，不影響改名本身
+        }
     }
 
     /// <summary>類別設定改過後存檔並重新讀取區塊。</summary>

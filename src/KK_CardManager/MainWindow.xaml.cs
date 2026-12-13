@@ -1352,6 +1352,8 @@ public partial class MainWindow : Window
     /// <summary>右鍵選單只顯示點到的節點能用的選項，一個都沒有就不開。</summary>
     private void FilterTree_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        // 用鍵盤（Shift+F10、選單鍵）開的選單沒有經過右鍵按下，用目前選取的節點，不沿用上次右鍵點到的
+        if (e.CursorLeft < 0 || e.CursorTop < 0) _menuNode = FilterTree.SelectedItem as FilterNode;
         var node = _menuNode;
         var lib = _lib;
         bool isItem = node is { Category: not null, Item: not null } && lib != null;

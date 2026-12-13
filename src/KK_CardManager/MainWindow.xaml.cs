@@ -2654,6 +2654,10 @@ public partial class MainWindow : Window
         if (input == null || input.Trim() == oldName || _lib != lib || !lib.Categories.Contains(cat)) return;
 
         var oldFolder = cat.Folder;
+        var oldDir = lib.CategoryDir(cat);
+        string oldReal;
+        try { oldReal = HardLink.GetFinalPath(oldDir); }
+        catch (Exception) { oldReal = oldDir; }
         List<string> failed;
         try
         {
@@ -2663,15 +2667,34 @@ public partial class MainWindow : Window
         {
             Dialog.Show(this, "改名失敗：" + ex.Message, Title, MessageBoxImage.Warning);
             // 資料夾已經搬過去才失敗時，照實際的資料夾存檔並重新讀取，畫面才不會還指著舊路徑
-            if (cat.Folder != oldFolder) await ReloadAfterCategoryChangeAsync();
+            if (cat.Folder != oldFolder)
+            {
+                MoveHistoryPaths(oldFolder, cat, [oldDir, oldReal]);
+                await ReloadAfterCategoryChangeAsync();
+            }
             return;
         }
         var newName = cat.Name;
+        // 資料夾搬了：歷史紀錄裡舊資料夾的路徑換成新的，復原以前的動作才不會作用在已經不存在的舊資料夾
+        MoveHistoryPaths(oldFolder, cat, [oldDir, oldReal]);
         _treeRemap = k => CategoryRename.RemapKey(k, oldName, newName);
         if (_sortKey == "cat:" + oldName) _sortKey = "cat:" + newName;
         await ReloadAfterCategoryChangeAsync();
         if (failed.Count > 0)
             Dialog.Show(this, "改名完成，但以下最愛項目無法重建，請重新加入最愛：\n" + string.Join("\n", failed), Title);
+    }
+
+    private void MoveHistoryPaths(string oldFolder, CategoryConfig cat, string[] oldDirs)
+    {
+        if (_lib == null || cat.Folder == oldFolder) return;
+        try
+        {
+            _history.MovePaths(oldDirs, _lib.CategoryDir(cat));
+        }
+        catch (Exception)
+        {
+            // 紀錄存不了只影響之後的復原，不影響改名本身
+        }
     }
 
     /// <summary>類別設定改過後存檔並重新讀取區塊。</summary>

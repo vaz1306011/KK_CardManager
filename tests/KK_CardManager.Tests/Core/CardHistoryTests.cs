@@ -230,6 +230,25 @@ public sealed class CardHistoryTests : IDisposable
     }
 
     [Fact]
+    public void 類別資料夾改名後_紀錄換成新路徑_復原作用在新資料夾()
+    {
+        var (lib, card) = TestLibrary.WithOneCard(_tmp);
+        var work = lib.Cat("作品");
+        var oldDir = lib.CategoryDir(work);
+        Do(lib, "加上作品", [card], () => lib.AddTag(card, work, "乙"), dirs: oldDir);
+
+        CategoryRename.Rename(lib.Section, lib.Root, work, "系列");
+        var newDir = lib.CategoryDir(work);
+        _history.MovePaths([oldDir], newDir);
+        Assert.All(_history.Entries.SelectMany(e => e.Cards).SelectMany(c => new[] { c.Before, c.After })
+            .Where(s => s != null).SelectMany(s => s!.Paths), p => Assert.DoesNotContain(@"\作品\", p));
+
+        Assert.Empty(Undo());
+        Assert.False(File.Exists(Path.Combine(newDir, "乙", card.FileName)));
+        Assert.False(Directory.Exists(oldDir));
+    }
+
+    [Fact]
     public void 新增子分類復原時拿掉新建的資料夾()
     {
         var (lib, _) = TestLibrary.WithOneCard(_tmp);

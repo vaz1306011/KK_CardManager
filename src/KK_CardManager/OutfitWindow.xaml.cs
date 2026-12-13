@@ -255,7 +255,7 @@ public partial class OutfitWindow : Window
     }
 
     /// <summary>更新狀態文字，把背景遊戲畫好的圖補上（開著預覽時每秒四次）。</summary>
-    private void UpdateRender()
+    internal void UpdateRender()
     {
         var state = GamePreview.Poll();
         bool on = GamePreview.IsOn;
